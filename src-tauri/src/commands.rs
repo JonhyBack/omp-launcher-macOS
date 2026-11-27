@@ -1,14 +1,14 @@
 use crate::{errors::LauncherError, helpers, injector, samp};
 use log::{error, info, warn};
 use md5::compute;
-use sevenz_rust::decompress_file;
+use sevenz_rust::{decompress_file_with_extract_fn, default_entry_extract_fn};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
 #[tauri::command]
 pub async fn inject(
-    app_handle: tauri::AppHandle,
+    _app_handle: tauri::AppHandle,
     name: &str,
     ip: &str,
     port: i32,
@@ -32,17 +32,6 @@ pub async fn inject(
         omp_file
     };
 
-    #[cfg(not(target_os = "windows"))]
-    use tauri::Manager;
-    #[cfg(not(target_os = "windows"))]
-    let injector_path = app_handle
-        .path()
-        .app_local_data_dir()
-        .ok()
-        .map(|d| d.join("injector.exe"));
-
-    #[cfg(target_os = "windows")]
-    let injector_path: Option<std::path::PathBuf> = None;
     crate::ipc::ensure_listening();
 
     match injector::run_samp(
@@ -54,7 +43,6 @@ pub async fn inject(
         actual_omp_file,
         password,
         custom_game_exe,
-        injector_path.as_deref(),
         debug,
         debug_detailed,
         audio_fix,
@@ -662,8 +650,24 @@ pub fn get_checksum_of_files(list: Vec<String>) -> std::result::Result<Vec<Strin
 
 #[tauri::command]
 pub fn extract_7z(path: String, output_path: String) -> std::result::Result<(), String> {
-    decompress_file(&path, &output_path)
-        .map_err(|e| format!("Failed to extract archive '{}': {}", path, e))
+    decompress_file_with_extract_fn(&path, &output_path, |entry, reader, dest| {
+        // Zip-slip: sevenz-rust joins entry names onto the output dir unsanitised.
+        if !is_safe_entry_name(entry.name()) {
+            return Err(sevenz_rust::Error::other(format!(
+                "unsafe entry path '{}'",
+                entry.name()
+            )));
+        }
+        default_entry_extract_fn(entry, reader, dest)
+    })
+    .map_err(|e| format!("Failed to extract archive '{}': {}", path, e))
+}
+
+fn is_safe_entry_name(name: &str) -> bool {
+    use std::path::Component;
+    Path::new(name)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 #[tauri::command]
@@ -845,5 +849,18 @@ pub fn realign_traffic_lights(window: tauri::WebviewWindow) {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = window;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_safe_entry_name;
+
+    #[test]
+    fn entry_name_must_stay_inside_output_dir() {
+        assert!(is_safe_entry_name("samp/samp.dll"));
+        assert!(!is_safe_entry_name("../x"));
+        assert!(!is_safe_entry_name("/etc/x"));
+        assert!(!is_safe_entry_name("a/../../x"));
     }
 }

@@ -107,56 +107,6 @@ export const getForkReleaseInfo = async (): Promise<
   }
 };
 
-export interface InjectorRelease {
-  version: string;
-  download: string;
-}
-
-const INJECTOR_RELEASES_URL =
-  "https://api.github.com/repos/Mac-Andreas/omp-wine-injector/releases/latest";
-
-export const getInjectorRelease = async (): Promise<
-  ApiResponse<InjectorRelease | undefined>
-> => {
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(INJECTOR_RELEASES_URL, {
-      headers: { Accept: "application/vnd.github+json" },
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-    if (!res.ok) {
-      return { success: false, data: undefined, error: `HTTP ${res.status}` };
-    }
-    const json: {
-      tag_name?: string;
-      assets?: { name?: string; browser_download_url?: string }[];
-    } = await res.json();
-    const tag = (json.tag_name || "").replace(/^v/, "");
-    if (!tag) {
-      return { success: false, data: undefined, error: "no tag_name" };
-    }
-    const asset = (json.assets || []).find(
-      (a) => a.name && /^injector\.exe$/i.test(a.name)
-    );
-    if (!asset?.browser_download_url) {
-      return { success: false, data: undefined, error: "no injector.exe asset" };
-    }
-    return {
-      success: true,
-      data: { version: tag, download: asset.browser_download_url },
-    };
-  } catch (error) {
-    Log.debug("Failed to fetch injector release info:", error);
-    return {
-      success: false,
-      data: undefined,
-      error: error instanceof Error ? error.message : "Unknown error",
-    };
-  }
-};
-
 const UPSTREAM_RELEASES_URL =
   "https://api.github.com/repos/openmultiplayer/launcher/releases/latest";
 

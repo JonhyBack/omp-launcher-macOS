@@ -8,6 +8,7 @@ export default {
   minimize: "Minimize",
   maximize: "Maximize",
   close: "Close",
+  copy_game_files_failed_title: "Couldn't update game files",
   add_server_modal_description_1: "Add server manually to favorite list.",
   add_server_modal_description_2: "Example: 127.0.0.1:7777",
   add: "Add",

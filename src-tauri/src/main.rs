@@ -233,7 +233,6 @@ async fn handle_cli_args() -> Result<()> {
                     omp_path,
                     &password,
                     "",
-                    None,
                     false,
                     false,
                     true,

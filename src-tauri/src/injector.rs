@@ -64,21 +64,11 @@ fn place_client_file(game_dir: &Path, src: &str, dst_name: &str) -> Result<()> {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn stage_injector(game_dir: &Path, downloaded: Option<&Path>) -> Result<PathBuf> {
+fn stage_injector(game_dir: &Path) -> Result<PathBuf> {
     const BUNDLED: &[u8] = include_bytes!("../../tools/injector.exe");
     let dest = game_dir.join(OMP_WINE_INJECTOR_EXE);
 
-    // Prefer the version downloaded at runtime (newer), fall back to bundled.
-    let bytes: std::borrow::Cow<[u8]> = match downloaded {
-        Some(p) if p.is_file() => {
-            std::fs::read(p)
-                .map(std::borrow::Cow::Owned)
-                .unwrap_or(std::borrow::Cow::Borrowed(BUNDLED))
-        }
-        _ => std::borrow::Cow::Borrowed(BUNDLED),
-    };
-
-    std::fs::write(&dest, bytes.as_ref()).map_err(|e| {
+    std::fs::write(&dest, BUNDLED).map_err(|e| {
         LauncherError::Process(format!("Failed to stage injector.exe: {}", e))
     })?;
     info!("[run_samp] staged injector at {}", dest.display());
@@ -543,7 +533,6 @@ pub async fn run_samp(
     omp_file: &str,
     password: &str,
     custom_game_exe: &str,
-    injector_path: Option<&Path>,
     debug: bool,
     detailed: bool,
     audio_fix: bool,
@@ -898,7 +887,7 @@ pub async fn run_samp(
     }
 
     // --- Normal: external injector spawns the game and injects the DLLs. ---
-    let injector_unix = stage_injector(&game_dir, injector_path)?;
+    let injector_unix = stage_injector(&game_dir)?;
     let injector_win = to_win_path(&injector_unix).ok_or_else(|| {
         LauncherError::NotFound("injector.exe is outside the bottle drive_c".to_string())
     })?;
@@ -963,7 +952,6 @@ pub async fn run_samp(
     omp_file: &str,
     password: &str,
     custom_game_exe: &str,
-    _injector_path: Option<&std::path::Path>,
     _debug: bool,
     _detailed: bool,
     _audio_fix: bool,

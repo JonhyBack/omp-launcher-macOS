@@ -213,7 +213,11 @@ export const uninstallSelectedBottleSampFiles = async (targetPath?: string) => {
 
 export const clearSampUserCache = async () => {
   const home = await path.homeDir();
-  const userFilesDir = `${home}Documents/GTA San Andreas User Files`;
+  const userFilesDir = await path.join(
+    home,
+    "Documents",
+    "GTA San Andreas User Files"
+  );
   const { gtasaPath } = useSettings.getState();
   await invoke("clear_samp_user_cache", {
     userFilesDir,
@@ -406,6 +410,14 @@ export const startGame = async (
 
         return;
       }
+
+      Log.error("Failed to copy game files:", e);
+      showMessageBox({
+        title: t("copy_game_files_failed_title"),
+        description: String(e),
+        buttons: [{ title: t("close"), onPress: hideMessageBox }],
+      });
+      return;
     }
   }
 

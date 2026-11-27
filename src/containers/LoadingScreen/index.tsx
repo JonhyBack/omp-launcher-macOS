@@ -3,7 +3,7 @@ import { path } from "@tauri-apps/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { download } from "@tauri-apps/plugin-upload";
-import { getInjectorRelease, getUpdateInfo } from "../../api/apis";
+import { getUpdateInfo } from "../../api/apis";
 import Icon from "../../components/Icon";
 import Text from "../../components/Text";
 import { validFileChecksums } from "../../constants/app";
@@ -13,7 +13,6 @@ import { images } from "../../constants/images";
 import i18n from "../../locales";
 import { UpdateInfo, useAppState } from "../../states/app";
 import { useGenericPersistentState } from "../../states/genericStates";
-import { useSettings } from "../../states/settings";
 import { useTheme } from "../../states/theme";
 import { formatBytes } from "../../utils/helpers";
 import { Log } from "../../utils/logger";
@@ -35,7 +34,6 @@ enum LoadingStage {
   VALIDATING_FILES = "VALIDATING_FILES",
   DOWNLOADING_SAMP = "DOWNLOADING_SAMP",
   DOWNLOADING_OMP = "DOWNLOADING_OMP",
-  UPDATING_INJECTOR = "UPDATING_INJECTOR",
   DOWNLOADING_WINE_OVERLAY = "DOWNLOADING_WINE_OVERLAY",
   EXTRACTING = "EXTRACTING",
   COMPLETE = "COMPLETE",
@@ -45,27 +43,6 @@ const INITIAL_DOWNLOAD_STATE: DownloadProgress = {
   size: 0,
   total: 0,
   percent: 0,
-};
-
-// Version of tools/injector.exe bundled into the launcher
-// (github.com/Mac-Andreas/omp-wine-injector). Bump together with that file.
-const BUNDLED_INJECTOR_VERSION = "1.1.0";
-
-// True when version a (e.g. "v1.2.0") is newer than b; unparseable parts
-// count as 0.
-const isNewerVersion = (a: string, b: string): boolean => {
-  const parse = (v: string) =>
-    v
-      .replace(/^v/i, "")
-      .split(".")
-      .map((part) => parseInt(part, 10) || 0);
-  const pa = parse(a);
-  const pb = parse(b);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff !== 0) return diff > 0;
-  }
-  return false;
 };
 
 const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
@@ -146,38 +123,34 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
 
         abortController.current = new AbortController();
 
-        await new Promise<void>((resolve, reject) => {
-          download(
-            "https://assets.open.mp/samp_clients.7z",
-            archive,
-            async ({ progress, total }) => {
-              if (abortController.current?.signal.aborted) {
-                reject(new Error("Download aborted"));
-                return;
-              }
-
+        await download(
+          "https://assets.open.mp/samp_clients.7z",
+          archive,
+          ({ progress, total }) => {
+            if (!abortController.current?.signal.aborted) {
               updateDownloadProgress(progress, total);
-
-              if (downloadedSize.current >= total) {
-                try {
-                  setLoadingStage(LoadingStage.EXTRACTING);
-                  setCurrentTask("Extracting files...");
-
-                  await invoke("extract_7z", {
-                    path: archive,
-                    outputPath: sampPath,
-                  });
-
-                  resetDownloadState();
-                  resolve();
-                } catch (extractError) {
-                  Log.error("Extraction failed:", extractError);
-                  reject(extractError);
-                }
-              }
             }
-          );
-        });
+          }
+        );
+
+        if (abortController.current?.signal.aborted) {
+          throw new Error("Download aborted");
+        }
+
+        try {
+          setLoadingStage(LoadingStage.EXTRACTING);
+          setCurrentTask("Extracting files...");
+
+          await invoke("extract_7z", {
+            path: archive,
+            outputPath: sampPath,
+          });
+
+          resetDownloadState();
+        } catch (extractError) {
+          Log.error("Extraction failed:", extractError);
+          throw extractError;
+        }
 
         await processFileChecksums(false);
       } catch (error) {
@@ -200,21 +173,16 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
 
         abortController.current = new AbortController();
 
-        await new Promise<void>((resolve, reject) => {
-          download(link, ompFile, async ({ progress, total }) => {
-            if (abortController.current?.signal.aborted) {
-              reject(new Error("Download aborted"));
-              return;
-            }
-
+        await download(link, ompFile, ({ progress, total }) => {
+          if (!abortController.current?.signal.aborted) {
             updateDownloadProgress(progress, total);
-
-            if (downloadedSize.current >= total) {
-              resetDownloadState();
-              resolve();
-            }
-          });
+          }
         });
+
+        if (abortController.current?.signal.aborted) {
+          throw new Error("Download aborted");
+        }
+        resetDownloadState();
 
         await new Promise((resolve) => setTimeout(resolve, 500));
         await processFileChecksums(false);
@@ -370,63 +338,6 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
       }
     }, [downloadOmpFile]);
 
-  const updateInjectorIfNeeded = useCallback(async (): Promise<void> => {
-    try {
-      const { injectorVersion, setInjectorVersion } = useSettings.getState();
-      const release = await getInjectorRelease();
-      if (!release.success || !release.data) return;
-
-      // The launcher bundles an injector (tools/injector.exe) and the Rust side
-      // prefers a downloaded one when present. Only a release newer than the
-      // bundled build is worth using; an older download is removed so it can't
-      // mask fixes in the bundled injector.
-      if (!isNewerVersion(release.data.version, BUNDLED_INJECTOR_VERSION)) {
-        const dir = await path.appLocalDataDir();
-        const stale = await path.join(dir, "injector.exe");
-        if (await fs.exists(stale)) {
-          await fs.remove(stale);
-          Log.info(
-            `[injector] removed v${release.data.version} download; bundled v${BUNDLED_INJECTOR_VERSION} is newer`
-          );
-        }
-        return;
-      }
-
-      if (release.data.version === injectorVersion) {
-        const dir = await path.appLocalDataDir();
-        const dest = await path.join(dir, "injector.exe");
-        if (await fs.exists(dest)) return;
-      }
-
-      setLoadingStage(LoadingStage.UPDATING_INJECTOR);
-      setCurrentTask("Updating injector...");
-      resetDownloadState();
-
-      const dir = await path.appLocalDataDir();
-      const dest = await path.join(dir, "injector.exe");
-
-      abortController.current = new AbortController();
-      await new Promise<void>((resolve, reject) => {
-        download(release.data!.download, dest, ({ progress, total }) => {
-          if (abortController.current?.signal.aborted) {
-            reject(new Error("Download aborted"));
-            return;
-          }
-          updateDownloadProgress(progress, total);
-          if (downloadedSize.current >= total) {
-            resolve();
-          }
-        });
-      });
-
-      setInjectorVersion(release.data.version);
-      Log.info(`[injector] updated to v${release.data.version}`);
-    } catch (error) {
-      Log.warn("Injector update check failed:", error);
-    } finally {
-      resetDownloadState();
-    }
-  }, [resetDownloadState, updateDownloadProgress]);
   const processWineOverlayVerification = useCallback(async () => {
     const isWine = await invoke<boolean>("is_wine").catch(() => false);
     if (!isWine) return;
@@ -533,7 +444,6 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
         const ompVerificationComplete = await processOmpPluginVerification();
 
         if (ompVerificationComplete) {
-          await updateInjectorIfNeeded();
           await processWineOverlayVerification();
           finishLoading(isInitialLoad ? 1000 : 1);
         }
@@ -552,7 +462,6 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
       validateFileChecksums,
       downloadSAMPFiles,
       processOmpPluginVerification,
-      updateInjectorIfNeeded,
       processWineOverlayVerification,
       finishLoading,
     ]
@@ -674,7 +583,6 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
         <View style={styles.spacer} />
         {(loadingStage === LoadingStage.DOWNLOADING_SAMP ||
           loadingStage === LoadingStage.DOWNLOADING_OMP ||
-          loadingStage === LoadingStage.UPDATING_INJECTOR ||
           loadingStage === LoadingStage.DOWNLOADING_WINE_OVERLAY) && (
           <>
             <Text
@@ -686,9 +594,7 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
                 ? "Downloading SAMP files:"
                 : loadingStage === LoadingStage.DOWNLOADING_OMP
                   ? "Downloading OMP plugin:"
-                  : loadingStage === LoadingStage.UPDATING_INJECTOR
-                    ? "Updating injector:"
-                    : "Downloading Wine overlay DLL:"}
+                  : "Downloading Wine overlay DLL:"}
             </Text>
             {progressBar}
           </>

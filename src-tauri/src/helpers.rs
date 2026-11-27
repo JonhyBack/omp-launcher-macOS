@@ -175,12 +175,8 @@ pub fn copy_files(src: impl AsRef<Path>, dest: impl AsRef<Path>) -> crate::error
                         entry.path().display(),
                         dest_path.display()
                     )));
-                } else if file_in_use {
-                    if let Some(ext) = entry.path().extension() {
-                        if ext == "ttf" {
-                            info!("Unable to copy \"{}\"", entry.path().display());
-                        }
-                    }
+                } else if file_in_use && entry.path().extension().is_some_and(|ext| ext == "ttf") {
+                    info!("Unable to copy \"{}\"", entry.path().display());
                 } else {
                     return Err(crate::errors::LauncherError::from(e));
                 }

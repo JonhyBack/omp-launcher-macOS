@@ -252,7 +252,14 @@ const Overview = () => {
     try {
       const home = await path.homeDir();
       await invoke("open_in_finder", {
-        path: `${home}Library/Application Support/CrossOver/Bottles/${activeBottle}`,
+        path: await path.join(
+          home,
+          "Library",
+          "Application Support",
+          "CrossOver",
+          "Bottles",
+          activeBottle
+        ),
       });
     } catch (error) {
       showMessageBox({

@@ -18,10 +18,6 @@ interface SettingsPersistentState {
   // macOS: override the CrossOver bottle name if it is not the default
   // "Rockstar Games Launcher".
   bottleName: string;
-  // macOS: last downloaded omp-wine-injector version tag (e.g. "1.0.0").
-  // Compared against the latest GitHub release at startup to decide whether
-  // to re-download injector.exe.
-  injectorVersion: string;
   // When true, the launcher writes Wine / injector / game stdio into
   // <gtasaPath>/omp-logs/ on every launch. Cleared by the "Clear cache" button.
   debugMode: boolean;
@@ -67,7 +63,6 @@ interface SettingsPersistentState {
   setSampVersion: (version: SAMPDLLVersions) => void;
   setBottleName: (name: string) => void;
   setSampSetupPromptShown: (shown: boolean) => void;
-  setInjectorVersion: (version: string) => void;
   setDebugMode: (enabled: boolean) => void;
   setDebugDetailed: (enabled: boolean) => void;
   setAudioFix: (enabled: boolean) => void;
@@ -93,7 +88,6 @@ const useSettings = create<SettingsPersistentState>()(
       dataMerged: false,
       sampSetupPromptShown: false,
       bottleName: "",
-      injectorVersion: "",
       debugMode: false,
       debugDetailed: false,
       audioFix: true,
@@ -127,7 +121,6 @@ const useSettings = create<SettingsPersistentState>()(
       setSampVersion: (version) => set({ sampVersion: version }),
       setBottleName: (name) => set({ bottleName: name }),
       setSampSetupPromptShown: (shown) => set({ sampSetupPromptShown: shown }),
-      setInjectorVersion: (version) => set({ injectorVersion: version }),
       setDebugMode: (enabled) => set({ debugMode: enabled }),
       setDebugDetailed: (enabled) => set({ debugDetailed: enabled }),
       setAudioFix: (enabled) => set({ audioFix: enabled }),
