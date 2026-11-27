@@ -51,7 +51,7 @@ pub const OMP_WINE_INJECTOR_EXE: &str = "omp-injector.exe";
 // re-release ships as "gta-sa.exe"; the SA-MP-compatible 1.0 downgrade is
 // "gta_sa.exe". Detection/launch tries customGameExe, then these in order.
 #[cfg(not(target_os = "windows"))]
-pub const GTA_SA_EXECUTABLE_ALT: &str = "gta-sa.exe";
+pub const GTA_SA_EXECUTABLES: &[&str] = &["gta_sa.exe", "gta-sa.exe"];
 
 // CrossOver's SharedSupport dir. It may be installed system-wide or per-user
 // (~/Applications); falls back to the system path so errors name it.
@@ -69,6 +69,8 @@ pub fn crossover_dir() -> std::path::PathBuf {
 pub const BOTTLE_GAME_SUBPATHS: &[&str] = &[
     "drive_c/Program Files/Rockstar Games/Grand Theft Auto San Andreas",
     "drive_c/Program Files (x86)/Rockstar Games/Grand Theft Auto San Andreas",
+    "drive_c/Program Files (x86)/Grand Theft Auto San Andreas",
+    "drive_c/Program Files/Grand Theft Auto San Andreas",
     "drive_c/Program Files (x86)/Steam/steamapps/common/Grand Theft Auto San Andreas",
     "drive_c/Program Files/Rockstar Games/GTA San Andreas",
     "drive_c/Games/GTA San Andreas",

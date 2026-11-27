@@ -41,7 +41,7 @@ const showOkModal = (title: string, description: string) => {
 const getLocalPath = async (...segments: string[]) =>
   path.join(await path.appLocalDataDir(), ...segments);
 
-const KNOWN_GAME_EXES = ["gta-sa.exe"];
+const KNOWN_GAME_EXES = ["gta_sa.exe", "gta-sa.exe"];
 
 const candidateExes = () => {
   const { customGameExe } = useSettings.getState();

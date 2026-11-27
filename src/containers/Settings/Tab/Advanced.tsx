@@ -252,13 +252,13 @@ const Advanced = () => {
           >
             {t("settings_custom_game_exe_subtitle", {
               defaultValue:
-                "Override the auto-detected gta-sa.exe. Leave blank to use the CrossOver bottle's copy.",
+                "Override the auto-detected gta_sa.exe (1.0) or gta-sa.exe. Leave blank to use the CrossOver bottle's copy.",
             })}
           </Text>
           <TextInput
             value={customGameExe}
             onChangeText={setCustomGameExe}
-            placeholder="/Users/.../Grand Theft Auto San Andreas/gta-sa.exe"
+            placeholder="/Users/.../Grand Theft Auto San Andreas/gta_sa.exe"
             placeholderTextColor={`${theme.textPrimary}66`}
             // @ts-ignore
             style={[

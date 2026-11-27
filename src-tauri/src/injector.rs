@@ -567,18 +567,22 @@ pub async fn run_samp(
         std::thread::sleep(std::time::Duration::from_millis(1200));
     }
 
-    let exe_name = if !custom_game_exe.is_empty() {
-        custom_game_exe.to_string()
+    let names: Vec<&str> = if !custom_game_exe.is_empty() {
+        vec![custom_game_exe]
     } else {
-        GTA_SA_EXECUTABLE_ALT.to_string()
+        GTA_SA_EXECUTABLES.to_vec()
+    };
+    let exe_name = match names.iter().find(|n| game_dir.join(n).is_file()) {
+        Some(n) => n.to_string(),
+        None => {
+            return Err(LauncherError::NotFound(format!(
+                "Game executable not found in {} (tried {})",
+                game_dir.display(),
+                names.join(", ")
+            )))
+        }
     };
     let exe_path = game_dir.join(&exe_name);
-    if !exe_path.is_file() {
-        return Err(LauncherError::NotFound(format!(
-            "Game executable not found: {}",
-            exe_path.display()
-        )));
-    }
 
     // Place the chosen client DLLs next to the exe so the injector can find
     // them by their canonical Windows paths inside the bottle.

@@ -80,7 +80,7 @@ export default {
     "No CrossOver bottle found. Create a bottle in CrossOver (install the Rockstar Games Launcher / GTA SA into it), or pick the correct bottle below.",
   settings_health_help_game_ok: "The GTA: San Andreas executable was found.",
   settings_health_help_game_bad:
-    "gta-sa.exe was not found. Install GTA: San Andreas (v1.0) inside the CrossOver bottle.",
+    "gta_sa.exe (1.0) or gta-sa.exe was not found. Install GTA: San Andreas (v1.0) inside the CrossOver bottle.",
   settings_bottle_name_label: "CrossOver bottle",
   settings_bottle_auto_detect: "(Auto-detect)",
   settings_general_bottle_hint:
@@ -139,7 +139,7 @@ export default {
   launching_game_hint: "GTA: San Andreas is starting, please wait.",
   game_failed_to_start_title: "Game didn't start",
   game_failed_to_start_description:
-    "GTA: San Andreas was launched but no game process appeared. The bottle, gta-sa.exe, or DLLs may be misconfigured.",
+    "GTA: San Andreas was launched but no game process appeared. The bottle, gta_sa.exe, gta-sa.exe, or DLLs may be misconfigured.",
   gta_path_modal_path_not_set_title: "GTA: San Andreas path is not set!",
   gta_path_modal_path_not_set_description:
     "You didn't set GTA: San Andreas path, go to settings and search for game folder.",

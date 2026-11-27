@@ -65,14 +65,19 @@ pub async fn inject(
     }
 }
 
+// async + spawn_blocking: detection may walk drive_c; sync commands run on the main thread.
 #[tauri::command]
-pub fn get_gtasa_path_from_samp() -> String {
-    samp::get_gtasa_path()
+pub async fn get_gtasa_path_from_samp() -> String {
+    tauri::async_runtime::spawn_blocking(samp::get_gtasa_path)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
-pub fn get_gtasa_path_for_bottle(bottle_name: String) -> String {
-    samp::get_gtasa_path_for_bottle(&bottle_name)
+pub async fn get_gtasa_path_for_bottle(bottle_name: String) -> String {
+    tauri::async_runtime::spawn_blocking(move || samp::get_gtasa_path_for_bottle(&bottle_name))
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -225,7 +230,7 @@ pub fn focus_game_window() -> bool {
     }
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Default)]
 pub struct MacosHealth {
     /// CrossOver is installed and its launch tool is available.
     crossover: bool,
@@ -266,7 +271,13 @@ pub fn list_bottles() -> Vec<String> {
 /// Health/status check for the macOS setup, surfaced in Settings.
 /// `bottle_name` overrides the bottle to look in; empty = auto-scan all.
 #[tauri::command]
-pub fn get_macos_health(bottle_name: String) -> MacosHealth {
+pub async fn get_macos_health(bottle_name: String) -> MacosHealth {
+    tauri::async_runtime::spawn_blocking(move || macos_health(bottle_name))
+        .await
+        .unwrap_or_default()
+}
+
+fn macos_health(bottle_name: String) -> MacosHealth {
     use std::path::PathBuf;
 
     #[cfg(not(target_os = "windows"))]
@@ -334,20 +345,21 @@ pub async fn prepare_macos_samp_files(
     omp_file: String,
     custom_game_exe: String,
 ) -> std::result::Result<(), String> {
-    use crate::constants::GTA_SA_EXECUTABLE_ALT;
+    use crate::constants::GTA_SA_EXECUTABLES;
     use std::path::PathBuf;
 
     let game_dir = PathBuf::from(&gtasa_dir);
-    let exe_name = if custom_game_exe.is_empty() {
-        GTA_SA_EXECUTABLE_ALT
+    let names: Vec<&str> = if custom_game_exe.is_empty() {
+        GTA_SA_EXECUTABLES.to_vec()
     } else {
-        custom_game_exe.as_str()
+        vec![custom_game_exe.as_str()]
     };
 
-    if !game_dir.join(exe_name).is_file() {
+    if !names.iter().any(|n| game_dir.join(n).is_file()) {
         return Err(format!(
-            "game_not_found: {}",
-            game_dir.join(exe_name).display()
+            "game_not_found: {} (tried {})",
+            game_dir.display(),
+            names.join(", ")
         ));
     }
 

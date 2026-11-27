@@ -115,7 +115,7 @@ pub fn get_gtasa_path() -> String {
 
 #[cfg(not(target_os = "windows"))]
 pub fn get_gtasa_path_for_bottle(bottle_name: &str) -> String {
-    use crate::constants::{BOTTLE_GAME_SUBPATHS, GTA_SA_EXECUTABLE_ALT};
+    use crate::constants::{BOTTLE_GAME_SUBPATHS, GTA_SA_EXECUTABLES};
     use std::path::{Path, PathBuf};
 
     let home = match std::env::var("HOME") {
@@ -123,8 +123,16 @@ pub fn get_gtasa_path_for_bottle(bottle_name: &str) -> String {
         Err(_) => return String::new(),
     };
 
-    let exe_names = [GTA_SA_EXECUTABLE_ALT];
-    let has_game = |dir: &Path| exe_names.iter().any(|e| dir.join(e).is_file());
+    let has_game = |dir: &Path| GTA_SA_EXECUTABLES.iter().any(|e| dir.join(e).is_file());
+    // Known layouts first, then a bounded walk of drive_c for custom install dirs.
+    let find_in = |bottle: &Path| {
+        BOTTLE_GAME_SUBPATHS
+            .iter()
+            .map(|sub| bottle.join(sub))
+            .find(|dir| has_game(dir))
+            .or_else(|| find_game_dir(&bottle.join("drive_c"), GTA_SA_EXECUTABLES))
+            .map(|dir| dir.to_string_lossy().replace('\\', "/"))
+    };
 
     let bottles_root =
         PathBuf::from(&home).join("Library/Application Support/CrossOver/Bottles");
@@ -132,32 +140,68 @@ pub fn get_gtasa_path_for_bottle(bottle_name: &str) -> String {
     if !bottle_name.is_empty() {
         let bottle = bottles_root.join(bottle_name);
         if bottle.is_dir() {
-            for sub in BOTTLE_GAME_SUBPATHS {
-                let dir = bottle.join(sub);
-                if has_game(&dir) {
-                    return dir.to_string_lossy().replace('\\', "/");
-                }
-            }
+            return find_in(&bottle).unwrap_or_default();
         }
         return String::new();
     }
 
-    if let Ok(entries) = std::fs::read_dir(&bottles_root) {
+    // Fixed layouts in every bottle beat a search hit, so a stray exe in one
+    // bottle can't shadow a standard install in another. Sorted for determinism.
+    let mut bottles: Vec<PathBuf> = match std::fs::read_dir(&bottles_root) {
+        Ok(entries) => entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect(),
+        Err(_) => return String::new(),
+    };
+    bottles.sort();
+    bottles
+        .iter()
+        .flat_map(|b| BOTTLE_GAME_SUBPATHS.iter().map(move |sub| b.join(sub)))
+        .find(|dir| has_game(dir))
+        .or_else(|| {
+            bottles
+                .iter()
+                .find_map(|b| find_game_dir(&b.join("drive_c"), GTA_SA_EXECUTABLES))
+        })
+        .map(|dir| dir.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default()
+}
+
+#[cfg(any(not(target_os = "windows"), test))]
+const SEARCH_MAX_DEPTH: usize = 4;
+#[cfg(any(not(target_os = "windows"), test))]
+const SEARCH_MAX_DIRS: usize = 5000;
+
+// Breadth-first search under `root` (a bottle's drive_c) for the shallowest
+// directory holding one of `exe_names`. Skips symlinks and the `windows` /
+// `users` trees, stops at SEARCH_MAX_DEPTH levels and SEARCH_MAX_DIRS visited.
+#[cfg(any(not(target_os = "windows"), test))]
+fn find_game_dir(root: &std::path::Path, exe_names: &[&str]) -> Option<std::path::PathBuf> {
+    let mut queue = std::collections::VecDeque::from([(root.to_path_buf(), 0usize)]);
+    let mut visited = 0;
+    while let Some((dir, depth)) = queue.pop_front() {
+        visited += 1;
+        if visited > SEARCH_MAX_DIRS {
+            break;
+        }
+        if exe_names.iter().any(|e| dir.join(e).is_file()) {
+            return Some(dir);
+        }
+        if depth >= SEARCH_MAX_DEPTH {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         for entry in entries.flatten() {
-            let bottle = entry.path();
-            if !bottle.is_dir() {
+            // file_type() does not follow symlinks.
+            if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                 continue;
             }
-            for sub in BOTTLE_GAME_SUBPATHS {
-                let dir = bottle.join(sub);
-                if has_game(&dir) {
-                    return dir.to_string_lossy().replace('\\', "/");
-                }
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if depth == 0 && (name == "windows" || name == "users") {
+                continue;
             }
+            queue.push_back((entry.path(), depth + 1));
         }
     }
-
-    String::new()
+    None
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -331,7 +375,66 @@ fn parse_userdata(buffer: &[u8], data: &mut SAMPUserData) {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_userdata, SAMPUserData};
+    use super::{find_game_dir, parse_userdata, SAMPUserData, SEARCH_MAX_DEPTH};
+    use std::path::PathBuf;
+
+    const EXES: &[&str] = &["gta_sa.exe", "gta-sa.exe"];
+
+    // Temp drive_c with `files` created (relative paths); removed on drop.
+    struct TempRoot(PathBuf);
+    impl TempRoot {
+        fn new(tag: &str, files: &[&str]) -> Self {
+            let root = std::env::temp_dir()
+                .join(format!("omp-find-{}-{}", tag, std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            for f in files {
+                let p = root.join(f);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(p, b"").unwrap();
+            }
+            std::fs::create_dir_all(&root).unwrap();
+            TempRoot(root)
+        }
+    }
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn found(t: &TempRoot) -> Option<String> {
+        find_game_dir(&t.0, EXES).map(|p| {
+            p.strip_prefix(&t.0).unwrap().to_string_lossy().into_owned()
+        })
+    }
+
+    #[test]
+    fn find_game_dir_custom_program_files_dir() {
+        let t = TempRoot::new("pf", &["Program Files (x86)/Grand Theft Auto San Andreas/gta_sa.exe"]);
+        assert_eq!(found(&t).as_deref(), Some("Program Files (x86)/Grand Theft Auto San Andreas"));
+    }
+
+    #[test]
+    fn find_game_dir_accepts_rerelease_name() {
+        let t = TempRoot::new("alt", &["Games/SA/gta-sa.exe"]);
+        assert_eq!(found(&t).as_deref(), Some("Games/SA"));
+    }
+
+    #[test]
+    fn find_game_dir_respects_depth_limit() {
+        let deep = format!("{}gta_sa.exe", "d/".repeat(SEARCH_MAX_DEPTH + 1));
+        let t = TempRoot::new("deep", &[deep.as_str()]);
+        assert_eq!(found(&t), None);
+        let ok = format!("{}gta_sa.exe", "d/".repeat(SEARCH_MAX_DEPTH));
+        let t = TempRoot::new("deepok", &[ok.as_str()]);
+        assert!(found(&t).is_some());
+    }
+
+    #[test]
+    fn find_game_dir_skips_windows_and_users() {
+        let t = TempRoot::new("skip", &["Windows/gta_sa.exe", "users/me/gta-sa.exe"]);
+        assert_eq!(found(&t), None);
+    }
 
     fn empty() -> SAMPUserData {
         SAMPUserData {
