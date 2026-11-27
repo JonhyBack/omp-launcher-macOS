@@ -1,4 +1,4 @@
-use tauri::{Window, WindowEvent};
+use tauri::{WebviewWindow as Window, WindowEvent};
 use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
@@ -59,7 +59,8 @@ pub fn round_window_corners(window: &Window) {
 }
 
 fn apply_rounded_region(window: &Window) {
-    let Ok(hwnd) = window.hwnd() else {
+    // Tauri v2 hands back a `windows` 0.6x HWND (pointer); windows-sys wants isize.
+    let Ok(hwnd) = window.hwnd().map(|h| h.0 as isize) else {
         return;
     };
     let Ok(size) = window.outer_size() else {
@@ -68,7 +69,7 @@ fn apply_rounded_region(window: &Window) {
 
     if window.is_maximized().unwrap_or(false) {
         unsafe {
-            SetWindowRgn(hwnd.0, 0, 1);
+            SetWindowRgn(hwnd, 0, 1);
         }
         return;
     }
@@ -84,7 +85,7 @@ fn apply_rounded_region(window: &Window) {
             return;
         }
         // On success the system owns the region.
-        if SetWindowRgn(hwnd.0, region, 1) == 0 {
+        if SetWindowRgn(hwnd, region, 1) == 0 {
             DeleteObject(region);
         }
     }
@@ -95,7 +96,10 @@ pub fn show_webview_startup_error(error: &str) {
     if !error.contains("webview2 error") || !error.contains("0x80070002") {
         return;
     }
+    show_webview_missing();
+}
 
+pub fn show_webview_missing() {
     let title = to_wide("Open Multiplayer Launcher");
     let message = to_wide(
         "The launcher could not find the Microsoft Edge WebView2 Runtime.\n\nIf you are running under Wine, install the x86 Evergreen Runtime into the same Wine prefix, then start the launcher again.\n\nDownload: https://go.microsoft.com/fwlink/p/?LinkId=2124701",

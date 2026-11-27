@@ -1,6 +1,7 @@
-import { invoke } from "@tauri-apps/api";
-import { appWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useEffect, useState } from "react";
+const appWindow = getCurrentWebviewWindow();
 
 let isWinePromise: Promise<boolean> | undefined;
 

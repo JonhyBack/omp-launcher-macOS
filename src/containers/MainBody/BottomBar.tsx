@@ -1,5 +1,4 @@
 import { Clipboard } from "@react-native-clipboard/clipboard/dist/Clipboard.web";
-import { shell } from "@tauri-apps/api";
 import { t } from "i18next";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, TouchableOpacity, View } from "react-native";
@@ -15,6 +14,7 @@ import {
   FAV_ADD_COLOR,
   FAV_REMOVE_COLOR,
 } from "./ServerList/SearchBar";
+import * as shell from "@tauri-apps/plugin-shell";
 
 const COPIED_DISPLAY_MS = 1500;
 

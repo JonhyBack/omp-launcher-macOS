@@ -10,7 +10,7 @@
 // the server. Per-day deltas: after a successful push the local bucket resets,
 // so each summary describes a single day's activity.
 import { getVersion } from "@tauri-apps/api/app";
-import { arch, locale, platform, version as osVersion } from "@tauri-apps/api/os";
+import { arch, locale, version as osVersion } from "@tauri-apps/plugin-os";
 import { useSettings } from "../states/settings";
 
 const TELEMETRY_ENDPOINT =
@@ -54,11 +54,11 @@ let baselineCache: Record<string, string> | null = null;
 const getBaseline = async () => {
   if (baselineCache) return baselineCache;
   const [osVer, cpuArch, loc, appVer] = await Promise.all([
-    osVersion().catch(() => ""),
-    arch().catch(() => ""),
+    // v2 os version/arch are synchronous and may throw
+    Promise.resolve().then(osVersion).catch(() => ""),
+    Promise.resolve().then(arch).catch(() => ""),
     locale().catch(() => null),
     getVersion().catch(() => ""),
-    platform().catch(() => "darwin"),
   ]);
   baselineCache = {
     os_name:      "macOS",

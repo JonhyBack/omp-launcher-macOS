@@ -74,12 +74,12 @@ export default defineConfig({
     strictPort: true,
 		host: "0.0.0.0",
   },
-  // 3. to make use of `TAURI_DEBUG` and other env variables
+  // 3. to make use of `TAURI_ENV_DEBUG` and other env variables
   // https://tauri.studio/v1/api/config#buildconfig.beforedevcommand
-  envPrefix: ["VITE_", "TAURI_"],
+  envPrefix: ["VITE_", "TAURI_ENV_"],
   build: {
     chunkSizeWarningLimit: 400,
-    minify: !process.env.TAURI_DEBUG ? "esbuild" : false,
-    sourcemap: !!process.env.TAURI_DEBUG,
+    minify: !process.env.TAURI_ENV_DEBUG ? "esbuild" : false,
+    sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },
 });

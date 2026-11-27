@@ -82,8 +82,9 @@ impl From<LauncherError> for String {
 
 pub type Result<T> = std::result::Result<T, LauncherError>;
 
-impl From<LauncherError> for tauri::InvokeError {
-    fn from(err: LauncherError) -> Self {
-        tauri::InvokeError::from(err.to_string())
+// v2 commands return errors to JS via Serialize.
+impl serde::Serialize for LauncherError {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(&self.to_string())
     }
 }

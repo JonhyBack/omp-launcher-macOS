@@ -1,5 +1,5 @@
 import { emit, listen } from "@tauri-apps/api/event";
-import { appWindow } from "@tauri-apps/api/window";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { t } from "i18next";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -7,6 +7,7 @@ import { queryServer } from "../utils/query";
 import { stateStorage } from "../utils/stateStorage";
 import { PerServerSettings, SAMPDLLVersions, Server } from "../utils/types";
 import { useNotification } from "./notification";
+const appWindow = getCurrentWebviewWindow();
 
 interface ServersState {
   servers: Server[];
@@ -57,7 +58,7 @@ const upsertServer = (list: Server[], server: Server) => {
 };
 
 const emitWithDelay = (event: string, payload: any) =>
-  setTimeout(() => emit(event, payload), 200);
+  setTimeout(() => emit(event, { from: appWindow.label, payload }), 200);
 
 const useServers = create<ServersState>()((set, get) => ({
   servers: [],
@@ -188,8 +189,8 @@ const usePersistentServers = create<ServersPersistentState>()(
   "updateInRecentlyJoinedList",
   "reorderFavorites",
 ].forEach((event) =>
-  listen(event, (ev) => {
-    if (ev.windowLabel !== appWindow.label) {
+  listen<{ from: string }>(event, (ev) => {
+    if (ev.payload?.from !== appWindow.label) {
       usePersistentServers.persist.rehydrate();
     }
   })

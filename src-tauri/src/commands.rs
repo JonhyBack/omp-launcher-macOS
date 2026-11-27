@@ -33,9 +33,12 @@ pub async fn inject(
     };
 
     #[cfg(not(target_os = "windows"))]
+    use tauri::Manager;
+    #[cfg(not(target_os = "windows"))]
     let injector_path = app_handle
-        .path_resolver()
+        .path()
         .app_local_data_dir()
+        .ok()
         .map(|d| d.join("injector.exe"));
 
     #[cfg(target_os = "windows")]
@@ -278,11 +281,7 @@ pub fn list_bottles() -> Vec<String> {
 pub fn get_macos_health(bottle_name: String) -> MacosHealth {
     use std::path::PathBuf;
 
-    let crossover = Path::new("/Applications/CrossOver.app").is_dir()
-        && Path::new(
-            "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/cxstart",
-        )
-        .exists();
+    let crossover = crate::constants::crossover_dir().join("bin/cxstart").exists();
 
     // The Rockstar Games Launcher lives inside a CrossOver bottle. Use the
     // user-provided bottle name if set, otherwise find the bottle that has it.
@@ -488,7 +487,7 @@ pub async fn clear_samp_user_cache(
 fn revert_samp_registry(game_dir: &Path) {
     use std::process::{Command, Stdio};
 
-    let cxstart = Path::new(crate::constants::CROSSOVER_CXSTART);
+    let cxstart = crate::constants::crossover_dir().join("bin/cxstart");
     if !cxstart.is_file() {
         return;
     }
@@ -755,7 +754,7 @@ mod traffic_lights {
     // instead of hugging the window's top edge.
     const VERTICAL_OFFSET: f64 = 7.0;
 
-    pub fn set_visible(window: &tauri::Window, visible: bool) {
+    pub fn set_visible(window: &tauri::WebviewWindow, visible: bool) {
         let ns_window = match window.ns_window() {
             Ok(ptr) if !ptr.is_null() => ptr as *mut Object,
             _ => return,
@@ -775,7 +774,7 @@ mod traffic_lights {
 
     // Re-apply the vertical nudge. Called after AppKit relayouts (resize) put
     // the buttons back at their defaults.
-    pub fn reapply_offset(window: &tauri::Window) {
+    pub fn reapply_offset(window: &tauri::WebviewWindow) {
         if let Ok(ptr) = window.ns_window() {
             if !ptr.is_null() {
                 reposition(ptr as *mut Object);
@@ -823,12 +822,12 @@ mod traffic_lights {
 /// down onto the launcher's logo/title row. The loading splash hides them; the
 /// frontend shows them once the main UI is ready.
 #[cfg(target_os = "macos")]
-pub fn set_traffic_lights_visible(window: &tauri::Window, visible: bool) {
+pub fn set_traffic_lights_visible(window: &tauri::WebviewWindow, visible: bool) {
     traffic_lights::set_visible(window, visible);
 }
 
 #[tauri::command]
-pub fn set_traffic_lights(window: tauri::Window, visible: bool) {
+pub fn set_traffic_lights(window: tauri::WebviewWindow, visible: bool) {
     #[cfg(target_os = "macos")]
     set_traffic_lights_visible(&window, visible);
     #[cfg(not(target_os = "macos"))]
@@ -840,7 +839,7 @@ pub fn set_traffic_lights(window: tauri::Window, visible: bool) {
 /// Re-apply the traffic-light vertical offset after a window resize — AppKit
 /// snaps the buttons back to their defaults on every titlebar relayout.
 #[tauri::command]
-pub fn realign_traffic_lights(window: tauri::Window) {
+pub fn realign_traffic_lights(window: tauri::WebviewWindow) {
     #[cfg(target_os = "macos")]
     traffic_lights::reapply_offset(&window);
     #[cfg(not(target_os = "macos"))]

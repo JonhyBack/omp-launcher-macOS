@@ -1,4 +1,3 @@
-import { shell } from "@tauri-apps/api";
 import { t } from "i18next";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -24,6 +23,7 @@ import Languages from "./Tab/Languages";
 import License from "./Tab/License";
 import Privacy from "./Tab/Privacy";
 import i18n from "../../locales";
+import * as shell from "@tauri-apps/plugin-shell";
 
 const MODAL_MAX_WIDTH = 800;
 const MODAL_MAX_HEIGHT = 540;

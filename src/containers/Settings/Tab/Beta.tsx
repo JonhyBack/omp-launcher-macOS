@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api";
+import { invoke } from "@tauri-apps/api/core";
 import { t } from "i18next";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import IOSSwitch from "../../../components/IOSSwitch";

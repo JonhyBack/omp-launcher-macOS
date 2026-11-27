@@ -1,4 +1,3 @@
-import { clipboard } from "@tauri-apps/api";
 import { t } from "i18next";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -22,6 +21,7 @@ import {
   validatePort,
   validateServerAddressIPv4,
 } from "../../utils/validation";
+import * as clipboard from "@tauri-apps/plugin-clipboard-manager";
 
 // Warning accent — mirrors the empty-nickname alert in the NavBar so the two
 // validation surfaces feel consistent.

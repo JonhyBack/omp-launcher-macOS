@@ -32,7 +32,7 @@ jobs:
 
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
-          toolchain: nightly-2024-01-01 # Specific nightly version that works with dll-syringe, remove when it gets fixed so we can use latest
+          toolchain: nightly-2026-08-08 # Tauri v2 needs >= 1.90; nightly kept for dll-syringe (same pin as release-macos.yml)
 
       - name: Install frontend dependencies
         run: yarn install

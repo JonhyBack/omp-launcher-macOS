@@ -1,4 +1,3 @@
-import { shell } from "@tauri-apps/api";
 import { t } from "i18next";
 import { ReactNode, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -11,6 +10,7 @@ import { sc } from "../../../utils/sizeScaler";
 // "Full license" section stays in sync with the repo's actual license text
 // without a runtime fs read.
 import licenseText from "../../../../LICENSE?raw";
+import * as shell from "@tauri-apps/plugin-shell";
 
 interface Tile {
   icon: string;

@@ -1,9 +1,10 @@
 import { emit, listen } from "@tauri-apps/api/event";
-import { appWindow } from "@tauri-apps/api/window";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { stateStorage } from "../utils/stateStorage";
 import { SAMPDLLVersions } from "../utils/types";
+const appWindow = getCurrentWebviewWindow();
 
 const MAX_RECENT_NICKNAMES = 5;
 
@@ -80,7 +81,7 @@ interface SettingsPersistentState {
 }
 
 const emitWithDelay = (event: string, payload: any) =>
-  setTimeout(() => emit(event, payload), 200);
+  setTimeout(() => emit(event, { from: appWindow.label, payload }), 200);
 
 const useSettings = create<SettingsPersistentState>()(
   persist(
@@ -147,8 +148,8 @@ const useSettings = create<SettingsPersistentState>()(
 );
 
 ["setNickName", "setRecentNickname"].forEach((event) =>
-  listen(event, (ev) => {
-    if (ev.windowLabel !== appWindow.label) {
+  listen<{ from: string }>(event, (ev) => {
+    if (ev.payload?.from !== appWindow.label) {
       useSettings.persist.rehydrate();
     }
   })

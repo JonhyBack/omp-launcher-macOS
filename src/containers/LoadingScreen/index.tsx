@@ -1,8 +1,8 @@
-import { fs, invoke, path } from "@tauri-apps/api";
-import { FileEntry } from "@tauri-apps/api/fs";
+import { invoke } from "@tauri-apps/api/core";
+import { path } from "@tauri-apps/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { download } from "tauri-plugin-upload-api";
+import { download } from "@tauri-apps/plugin-upload";
 import { getInjectorRelease, getUpdateInfo } from "../../api/apis";
 import Icon from "../../components/Icon";
 import Text from "../../components/Text";
@@ -18,6 +18,7 @@ import { useTheme } from "../../states/theme";
 import { formatBytes } from "../../utils/helpers";
 import { Log } from "../../utils/logger";
 import { sc } from "../../utils/sizeScaler";
+import * as fs from "@tauri-apps/plugin-fs";
 
 interface LoadingScreenProps {
   onEnd: () => void;
@@ -149,7 +150,7 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
           download(
             "https://assets.open.mp/samp_clients.7z",
             archive,
-            async (progress, total) => {
+            async ({ progress, total }) => {
               if (abortController.current?.signal.aborted) {
                 reject(new Error("Download aborted"));
                 return;
@@ -200,7 +201,7 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
         abortController.current = new AbortController();
 
         await new Promise<void>((resolve, reject) => {
-          download(link, ompFile, async (progress, total) => {
+          download(link, ompFile, async ({ progress, total }) => {
             if (abortController.current?.signal.aborted) {
               reject(new Error("Download aborted"));
               return;
@@ -235,7 +236,7 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
       resetDownloadState();
 
       abortController.current = new AbortController();
-      await download(downloadUrl, dllPath, (progress, total) => {
+      await download(downloadUrl, dllPath, ({ progress, total }) => {
         if (!abortController.current?.signal.aborted) {
           updateDownloadProgress(progress, total);
         }
@@ -245,12 +246,13 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
     [resetDownloadState, updateDownloadProgress]
   );
 
+  // v2 readDir is not recursive and returns names only, so walk it ourselves
   const collectFiles = useCallback(
-    (parent: FileEntry, list: string[]): void => {
-      if (parent.children?.length) {
-        parent.children.forEach((file) => collectFiles(file, list));
-      } else {
-        list.push(parent.path);
+    async (dir: string, list: string[]): Promise<void> => {
+      for (const entry of await fs.readDir(dir)) {
+        const full = await path.join(dir, entry.name);
+        if (entry.isDirectory) await collectFiles(full, list);
+        else list.push(full);
       }
     },
     []
@@ -342,7 +344,7 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
         const ompFile = await path.join(ompFolder, "omp-client.dll");
 
         if (!(await fs.exists(ompFolder))) {
-          await fs.createDir(ompFolder, { recursive: true });
+          await fs.mkdir(ompFolder, { recursive: true });
         }
 
         if (await fs.exists(ompFile)) {
@@ -382,7 +384,7 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
         const dir = await path.appLocalDataDir();
         const stale = await path.join(dir, "injector.exe");
         if (await fs.exists(stale)) {
-          await fs.removeFile(stale);
+          await fs.remove(stale);
           Log.info(
             `[injector] removed v${release.data.version} download; bundled v${BUNDLED_INJECTOR_VERSION} is newer`
           );
@@ -405,7 +407,7 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
 
       abortController.current = new AbortController();
       await new Promise<void>((resolve, reject) => {
-        download(release.data!.download, dest, (progress, total) => {
+        download(release.data!.download, dest, ({ progress, total }) => {
           if (abortController.current?.signal.aborted) {
             reject(new Error("Download aborted"));
             return;
@@ -435,7 +437,7 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
         const dir = await path.appLocalDataDir();
         const dllPath = await path.join(dir, "omp", "omp-wine.dll");
         if (await fs.exists(dllPath)) {
-          await fs.removeFile(dllPath).catch(() => {});
+          await fs.remove(dllPath).catch(() => {});
         }
       } catch (error) {
         Log.warn("Could not clear an unconfigured Wine overlay DLL:", error);
@@ -450,7 +452,7 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
       const dllPath = await path.join(ompFolder, "omp-wine.dll");
 
       if (!(await fs.exists(ompFolder))) {
-        await fs.createDir(ompFolder, { recursive: true });
+        await fs.mkdir(ompFolder, { recursive: true });
       }
 
       const getMd5 = async () => {
@@ -467,18 +469,18 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
       }
 
       if (await fs.exists(dllPath)) {
-        await fs.removeFile(dllPath);
+        await fs.remove(dllPath);
       }
 
       try {
         await downloadWineOverlayFile(dllPath, resource.downloadUrl);
       } catch (error) {
-        await fs.removeFile(dllPath).catch(() => {});
+        await fs.remove(dllPath).catch(() => {});
         throw error;
       }
 
       if ((await getMd5()) !== resource.md5.toLowerCase()) {
-        await fs.removeFile(dllPath).catch(() => {});
+        await fs.remove(dllPath).catch(() => {});
         throw new Error("Downloaded Wine overlay DLL failed MD5 validation");
       }
 
@@ -502,9 +504,8 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
           return;
         }
 
-        const files = await fs.readDir(sampPath, { recursive: true });
         const fileList: string[] = [];
-        files.forEach((file) => collectFiles(file, fileList));
+        await collectFiles(sampPath, fileList);
 
         if (fileList.length === 0) {
           Log.info("No files found in SAMP directory");
@@ -522,8 +523,8 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
 
         if (validationResults.includes(false)) {
           Log.info("File validation failed, re-downloading SAMP files");
-          await fs.removeDir(sampPath, { recursive: true });
-          await fs.createDir(sampPath, { recursive: true });
+          await fs.remove(sampPath, { recursive: true });
+          await fs.mkdir(sampPath, { recursive: true });
           await downloadSAMPFiles(sampPath);
           return;
         }
@@ -564,7 +565,7 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
 
       if (!(await fs.exists(sampPath))) {
         Log.info("Creating SAMP directory");
-        await fs.createDir(sampPath, { recursive: true });
+        await fs.mkdir(sampPath, { recursive: true });
         await downloadSAMPFiles(sampPath);
         return;
       }

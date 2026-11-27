@@ -1,4 +1,5 @@
-import { invoke, path, shell } from "@tauri-apps/api";
+import { invoke } from "@tauri-apps/api/core";
+import { path } from "@tauri-apps/api";
 import { t } from "i18next";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -36,6 +37,7 @@ import {
 import { sc } from "../../../utils/sizeScaler";
 import { stateStorage } from "../../../utils/stateStorage";
 import { SAMPDLLVersions } from "../../../utils/types";
+import * as shell from "@tauri-apps/plugin-shell";
 
 type DetectedVersion = Awaited<ReturnType<typeof detectInstalledSampVersion>>;
 

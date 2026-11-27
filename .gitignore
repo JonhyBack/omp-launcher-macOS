@@ -27,3 +27,6 @@ omp-client.dll
 
 # Build artifacts (published as release assets, not committed)
 *.pkg
+
+# Claude Code agent worktrees
+.claude/worktrees/

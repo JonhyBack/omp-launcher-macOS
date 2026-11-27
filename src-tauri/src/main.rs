@@ -28,7 +28,7 @@ mod wine {
 }
 #[cfg(not(windows))]
 mod wine_overlay {
-    use tauri::Window;
+    use tauri::WebviewWindow as Window;
     pub fn inject_hook(_app: &tauri::AppHandle, _game_pid: i32) {}
     pub fn attach(_window: &Window, _game_pid: i32) {}
     pub fn close(window: &Window) { let _ = window.close(); }
@@ -50,8 +50,9 @@ use gumdrop::Options;
 use injector::run_samp;
 use log::{error, info, LevelFilter};
 use std::fs;
-use tauri::api::path::app_data_dir;
 use tauri::Manager;
+#[cfg(windows)]
+use tauri::Emitter;
 
 static URI_SCHEME_VALUE: Mutex<String> = Mutex::new(String::new());
 static NO_OMP_FLAG: Mutex<bool> = Mutex::new(false);
@@ -153,6 +154,15 @@ async fn main() {
             use windows::Win32::System::Console::FreeConsole;
             let _ = unsafe { FreeConsole() };
         }
+    }
+
+    // Tauri v2 builds windows inside setup and panics on failure instead of
+    // returning Err, so detect a missing WebView2 runtime before starting.
+    #[cfg(windows)]
+    if let Err(e) = wry::webview_version() {
+        error!("WebView2 runtime not available: {}", e);
+        wine::show_webview_missing();
+        exit(1);
     }
 
     if let Err(e) = run_tauri_app().await {
@@ -264,7 +274,7 @@ async fn run_tauri_app() -> Result<()> {
     {
         builder = builder.plugin(tauri_plugin_single_instance::init(
             |app, _argv, _cwd| {
-                if let Some(window) = app.get_window("main") {
+                if let Some(window) = app.get_webview_window("main") {
                     let _ = window.unminimize();
                     let _ = window.show();
                     let _ = window.set_focus();
@@ -275,6 +285,12 @@ async fn run_tauri_app() -> Result<()> {
 
     let builder_result = builder
         .plugin(tauri_plugin_upload::init())
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_os::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(setup_tauri_app)
         .invoke_handler(tauri::generate_handler![
             get_uri_scheme_value,
@@ -326,14 +342,14 @@ async fn run_tauri_app() -> Result<()> {
     }
 }
 
-fn tauri_context() -> tauri::Context<tauri::utils::assets::EmbeddedAssets> {
+fn tauri_context() -> tauri::Context {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
 
     #[cfg(windows)]
     if wine::is_wine() {
         let args = wine::browser_args();
-        for window in &mut context.config_mut().tauri.windows {
+        for window in &mut context.config_mut().app.windows {
             window.additional_browser_args = args.clone();
             // Wine cannot show the transparent window before the page draws,
             // so it would flash white. The frontend shows it once it is sized.
@@ -345,9 +361,9 @@ fn tauri_context() -> tauri::Context<tauri::utils::assets::EmbeddedAssets> {
 }
 
 fn setup_tauri_app(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let handle = app.handle();
+    let handle = app.handle().clone();
 
-    if let Some(main_window) = app.get_window("main") {
+    if let Some(main_window) = app.get_webview_window("main") {
         // Min size must be LOGICAL, not physical: PhysicalSize(1000,700) on a
         // 2x Retina display is only 500x350 points, letting the user shrink the
         // window until the settings tab bar clips. LogicalSize pins the real
@@ -382,8 +398,7 @@ fn setup_tauri_app(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std:
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Regular);
 
-    let config = handle.config();
-    if let Some(path) = app_data_dir(&config) {
+    if let Ok(path) = handle.path().app_data_dir() {
         fs::create_dir_all(&path).map_err(|e| {
             error!("Failed to create app data directory: {}", e);
             e
@@ -409,7 +424,7 @@ fn setup_deeplinks(
         if let Ok(mut uri_value) = URI_SCHEME_VALUE.lock() {
             *uri_value = request.clone();
         }
-        let _ = handle_omp.emit_all("scheme-request-received", &request);
+        let _ = handle_omp.emit("scheme-request-received", &request);
     })?;
 
     deeplink::register(DEEPLINK_SCHEME_SAMP, move |request| {
@@ -417,7 +432,7 @@ fn setup_deeplinks(
         if let Ok(mut uri_value) = URI_SCHEME_VALUE.lock() {
             *uri_value = request.clone();
         }
-        let _ = handle_samp.emit_all("scheme-request-received", &request);
+        let _ = handle_samp.emit("scheme-request-received", &request);
     })?;
 
     Ok(())

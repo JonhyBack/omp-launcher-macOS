@@ -53,15 +53,17 @@ pub const OMP_WINE_INJECTOR_EXE: &str = "omp-injector.exe";
 #[cfg(not(target_os = "windows"))]
 pub const GTA_SA_EXECUTABLE_ALT: &str = "gta-sa.exe";
 
+// CrossOver's SharedSupport dir. It may be installed system-wide or per-user
+// (~/Applications); falls back to the system path so errors name it.
 #[cfg(not(target_os = "windows"))]
-pub const CROSSOVER_CXSTART: &str =
-    "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/cxstart";
-#[cfg(not(target_os = "windows"))]
-pub const CROSSOVER_WINE_BIN: &str =
-    "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine";
-#[cfg(not(target_os = "windows"))]
-pub const CROSSOVER_WINE_HOSTED: &str =
-    "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/CrossOver-Hosted Application/wine";
+pub fn crossover_dir() -> std::path::PathBuf {
+    const SUB: &str = "Applications/CrossOver.app/Contents/SharedSupport/CrossOver";
+    let user = std::env::var("HOME").map(|h| std::path::Path::new(&h).join(SUB));
+    match user {
+        Ok(u) if u.join("bin/cxstart").is_file() => u,
+        _ => std::path::Path::new("/").join(SUB),
+    }
+}
 
 #[cfg(not(target_os = "windows"))]
 pub const BOTTLE_GAME_SUBPATHS: &[&str] = &[

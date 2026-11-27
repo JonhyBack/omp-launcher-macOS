@@ -1,5 +1,4 @@
 import { Clipboard } from "@react-native-clipboard/clipboard/dist/Clipboard.web";
-import { fs, shell } from "@tauri-apps/api";
 import { t } from "i18next";
 import {
   ReactNode,
@@ -31,6 +30,8 @@ import { useTheme } from "../../states/theme";
 import { startGame } from "../../utils/game";
 import { sc } from "../../utils/sizeScaler";
 import { SAMPDLLVersions } from "../../utils/types";
+import * as fs from "@tauri-apps/plugin-fs";
+import * as shell from "@tauri-apps/plugin-shell";
 
 const CARD_WIDTH = 440;
 // Inner side padding of the card: avatar, header, fields and Connect.

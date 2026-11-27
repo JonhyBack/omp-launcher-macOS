@@ -1,6 +1,7 @@
-import { fs, invoke, path, process, shell } from "@tauri-apps/api";
-import { open, save } from "@tauri-apps/api/dialog";
-import { exists, readTextFile, writeTextFile } from "@tauri-apps/api/fs";
+import { invoke } from "@tauri-apps/api/core";
+import { path } from "@tauri-apps/api";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { exists, readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { t } from "i18next";
 import {
   IN_GAME,
@@ -24,6 +25,9 @@ import {
   telemetryGameLeave,
 } from "./telemetry";
 import { SAMPDLLVersions, Server } from "./types";
+import * as fs from "@tauri-apps/plugin-fs";
+import * as process from "@tauri-apps/plugin-process";
+import * as shell from "@tauri-apps/plugin-shell";
 
 const showOkModal = (title: string, description: string) => {
   const { showMessageBox, hideMessageBox } = useMessageBox.getState();

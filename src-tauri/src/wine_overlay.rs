@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use once_cell::sync::Lazy;
-use tauri::{Window, WindowEvent};
+use tauri::{Manager, WebviewWindow as Window, WindowEvent};
 use webview2_com::{
     CapturePreviewCompletedHandler,
     Microsoft::Web::WebView2::Win32::{
@@ -104,7 +104,7 @@ pub fn inject_hook(app: &tauri::AppHandle, game_pid: i32) {
     if !crate::wine::is_wine() {
         return;
     }
-    let Some(dir) = app.path_resolver().app_local_data_dir() else {
+    let Ok(dir) = app.path().app_local_data_dir() else {
         log::warn!("[wine_overlay] no app data folder for omp-wine.dll");
         return;
     };
@@ -150,7 +150,7 @@ pub fn attach(window: &Window, game_pid: i32) {
     let Ok(hwnd) = window.hwnd() else {
         return;
     };
-    let hwnd = hwnd.0;
+    let hwnd = hwnd.0 as isize; // v2 HWND is a pointer; windows-sys wants isize
 
     // tao re-applies its own styles on some changes, so put ours back
     window.on_window_event(move |event| {
@@ -170,6 +170,10 @@ pub fn attach(window: &Window, game_pid: i32) {
             log::warn!("[wine_overlay] no CoreWebView2 for the overlay window");
             return;
         };
+        // shortcut: wry v2 hands a webview2-com 0.39 interface, the capture code uses 0.19.
+        // Both are a single owned COM pointer with the same vtable, so moving it across is
+        // sound. Upgrade by porting this file to windows 0.62 / webview2-com 0.39.
+        let core: ICoreWebView2 = std::mem::transmute(core);
         match Capture::new(hwnd, game_pid as u32, core, owner, state) {
             Some(capture) => {
                 log::info!(

@@ -5,7 +5,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use tauri::{AppHandle, Manager, WindowBuilder, WindowUrl};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::constants::*;
 
@@ -44,18 +44,18 @@ fn overlay_window_label(pid: i32) -> String {
 }
 
 #[cfg(windows)]
-fn overlay_window_id(window: &tauri::Window) -> Option<u32> {
+fn overlay_window_id(window: &tauri::WebviewWindow) -> Option<u32> {
     // The game client is 32-bit. Windows handles are interoperable across bitness
     // using their lower 32 bits.
     window
         .hwnd()
         .ok()
-        .map(|hwnd| hwnd.0 as u32)
+        .map(|hwnd| hwnd.0 as usize as u32)
         .filter(|id| *id != 0)
 }
 
 #[cfg(not(windows))]
-fn overlay_window_id(_window: &tauri::Window) -> Option<u32> {
+fn overlay_window_id(_window: &tauri::WebviewWindow) -> Option<u32> {
     None
 }
 
@@ -88,28 +88,28 @@ fn send_overlay_window_id(pid: i32, connection_id: u64, id: Option<u32>) {
 
 fn create_overlay_window(app: &tauri::AppHandle, pid: i32) -> Option<u32> {
     let label = overlay_window_label(pid);
-    if let Some(window) = app.get_window(&label) {
+    if let Some(window) = app.get_webview_window(&label) {
         if crate::wine_overlay::reopen(&window) {
             return overlay_window_id(&window);
         }
         // Under Wine it is still closing (wine_overlay.rs): wait for it to go,
         // then build a new one, rather than handing the game a dying window
         for _ in 0..50 {
-            if app.get_window(&label).is_none() {
+            if app.get_webview_window(&label).is_none() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        if let Some(window) = app.get_window(&label) {
+        if let Some(window) = app.get_webview_window(&label) {
             log::warn!("Overlay window for game {} is still closing", pid);
             return overlay_window_id(&window);
         }
     }
 
-    let mut builder = WindowBuilder::new(
+    let mut builder = WebviewWindowBuilder::new(
         app,
         label.as_str(),
-        WindowUrl::App(format!("index.html?attached_id={}", pid).into()),
+        WebviewUrl::App(format!("index.html?attached_id={}", pid).into()),
     );
     #[cfg(windows)]
     if let Some(args) = crate::wine::browser_args() {
@@ -129,7 +129,7 @@ fn create_overlay_window(app: &tauri::AppHandle, pid: i32) -> Option<u32> {
         .focused(focused)
         .position(-10000.0, -10000.0)
         .skip_taskbar(true)
-        .disable_file_drop_handler()
+        .disable_drag_drop_handler()
         .build()
     {
         Ok(window) => {
@@ -194,7 +194,7 @@ pub fn listen_for_ipc(app_handle: AppHandle) {
                                         }
                                         if client_pid == Some(pid) {
                                             if let Some(window) =
-                                                handle.get_window(&overlay_window_label(pid))
+                                                handle.get_webview_window(&overlay_window_label(pid))
                                             {
                                                 send_overlay_window_id(
                                                     pid,
@@ -226,7 +226,7 @@ pub fn listen_for_ipc(app_handle: AppHandle) {
                                             continue;
                                         }
                                         if let Some(win) =
-                                            handle.get_window(&overlay_window_label(pid))
+                                            handle.get_webview_window(&overlay_window_label(pid))
                                         {
                                             // let _ = win.set_position(tauri::PhysicalPosition {
                                             //     x: -1 * w - 1000,
@@ -261,7 +261,7 @@ pub fn listen_for_ipc(app_handle: AppHandle) {
                                         && is_current_client(pid, connection_id)
                                     {
                                         let window_label = overlay_window_label(pid);
-                                        if let Some(window) = handle.get_window(&window_label) {
+                                        if let Some(window) = handle.get_webview_window(&window_label) {
                                             crate::wine_overlay::close(&window);
                                         } else {
                                             log::warn!(
@@ -282,7 +282,7 @@ pub fn listen_for_ipc(app_handle: AppHandle) {
                                 client_pid.filter(|pid| is_current_client(*pid, connection_id))
                             {
                                 let id = handle
-                                    .get_window(&overlay_window_label(pid))
+                                    .get_webview_window(&overlay_window_label(pid))
                                     .and_then(|window| overlay_window_id(&window));
                                 send_overlay_window_id(pid, connection_id, id);
                             }

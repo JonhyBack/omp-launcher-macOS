@@ -1,6 +1,5 @@
 import { t } from "i18next";
 import { useMemo } from "react";
-import { shell } from "@tauri-apps/api";
 import {
   FlatList,
   ListRenderItemInfo,
@@ -17,6 +16,7 @@ import { useTheme } from "../../../states/theme";
 import { sc } from "../../../utils/sizeScaler";
 import { Server } from "../../../utils/types";
 import { validateWebUrl } from "../../../utils/validation";
+import * as shell from "@tauri-apps/plugin-shell";
 
 interface IProps {
   server: Server | undefined;

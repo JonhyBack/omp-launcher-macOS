@@ -1,4 +1,3 @@
-import { shell } from "@tauri-apps/api";
 import { useMemo } from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 import { useServers } from "../../../states/servers";
@@ -7,6 +6,7 @@ import { sc } from "../../../utils/sizeScaler";
 import { validateWebUrl } from "../../../utils/validation";
 import AdditionalInfo from "./AdditionalInfo";
 import PlayerList from "./PlayerList";
+import * as shell from "@tauri-apps/plugin-shell";
 
 const ServerInfo = () => {
   const { theme, themeType } = useTheme();

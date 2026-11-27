@@ -1,7 +1,7 @@
-import { invoke } from "@tauri-apps/api";
+import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
-  appWindow,
   currentMonitor,
   LogicalSize,
   PhysicalPosition,
@@ -21,6 +21,7 @@ import { useTheme } from "../states/theme";
 import { sc } from "../utils/sizeScaler";
 import { useGameLaunch } from "../states/gameLaunch";
 import { useModalOverlay } from "../states/modalOverlay";
+const appWindow = getCurrentWebviewWindow();
 
 // Orange accent for the BETA badge — distinct from the theme's primary so it
 // reads as a "pre-release" marker rather than a normal UI element. The light

@@ -622,10 +622,11 @@ pub async fn run_samp(
         game_args.push(password.to_string());
     }
 
-    let cxstart = Path::new(CROSSOVER_CXSTART);
-    let wine_bin = [CROSSOVER_WINE_BIN, CROSSOVER_WINE_HOSTED]
-        .iter()
-        .map(Path::new)
+    let cx = crossover_dir();
+    let cxstart_path = cx.join("bin/cxstart");
+    let cxstart = cxstart_path.as_path();
+    let wine_bin = [cx.join("bin/wine"), cx.join("CrossOver-Hosted Application/wine")]
+        .into_iter()
         .find(|p| p.is_file());
 
     let pfx = prefix.ok_or_else(|| {
@@ -670,7 +671,7 @@ pub async fn run_samp(
         // No CrossOver: best-effort direct exe launch via bundled wine.
         let wine = wine_bin.ok_or_else(|| {
             LauncherError::NotFound(
-                "CrossOver not found at /Applications/CrossOver.app. Install \
+                "CrossOver not found in /Applications or ~/Applications. Install \
                  CrossOver to run the game on macOS."
                     .to_string(),
             )

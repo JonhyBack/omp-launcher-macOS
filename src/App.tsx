@@ -1,8 +1,8 @@
-import { invoke } from "@tauri-apps/api";
+import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { t } from "i18next";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
-  appWindow,
   LogicalPosition,
   LogicalSize,
   type PhysicalSize,
@@ -50,6 +50,7 @@ import {
   telemetryDailyTick,
   telemetryReportListSize,
 } from "./utils/telemetry";
+const appWindow = getCurrentWebviewWindow();
 
 const LOADING_WINDOW_SIZE = new LogicalSize(250, 300);
 const DEFAULT_WINDOW_SIZE = new LogicalSize(1000, 700);

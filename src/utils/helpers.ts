@@ -1,6 +1,6 @@
-import { invoke, shell } from "@tauri-apps/api";
+import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
-import { type } from "@tauri-apps/api/os";
+import { type } from "@tauri-apps/plugin-os";
 import { t } from "i18next";
 import {
   getForkReleaseInfo,
@@ -22,6 +22,7 @@ import {
   SortType,
 } from "./types";
 import { validateServerAddressIPv4 } from "./validation";
+import * as shell from "@tauri-apps/plugin-shell";
 
 const SERVER_UPDATE_CONFIG = {
   BATCH_SIZE: 2,
