@@ -269,7 +269,10 @@ pub fn list_bottles() -> Vec<String> {
 pub fn get_macos_health(bottle_name: String) -> MacosHealth {
     use std::path::PathBuf;
 
+    #[cfg(not(target_os = "windows"))]
     let crossover = crate::constants::crossover_dir().join("bin/cxstart").exists();
+    #[cfg(target_os = "windows")]
+    let crossover = false;
 
     // The Rockstar Games Launcher lives inside a CrossOver bottle. Use the
     // user-provided bottle name if set, otherwise find the bottle that has it.
