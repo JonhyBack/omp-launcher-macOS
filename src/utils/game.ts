@@ -485,6 +485,7 @@ export const startGame = async (
     renderFix,
     textFix,
     windowedMode,
+    gameLocale,
   } = useSettings.getState();
   // The Local crowd runs only where the server allows it: its query rules say "crowd: yes"
   // (the omp-crowd relay component, switched on by the server's scripts).
@@ -576,6 +577,7 @@ export const startGame = async (
       textFix,
       windowedMode,
       localCrowd,
+      gameLocale,
     })
       .then(() => {
       // The server stays selected in the list after launching.

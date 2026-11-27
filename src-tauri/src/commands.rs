@@ -24,8 +24,10 @@ pub async fn inject(
     text_fix: bool,
     windowed_mode: bool,
     local_crowd: Option<bool>,
+    game_locale: Option<String>,
 ) -> std::result::Result<(), String> {
     injector::LOCAL_CROWD.store(local_crowd.unwrap_or(false), std::sync::atomic::Ordering::SeqCst);
+    injector::set_game_locale(game_locale.as_deref());
     let actual_omp_file = if *crate::NO_OMP_FLAG.lock().unwrap() {
         ""
     } else {

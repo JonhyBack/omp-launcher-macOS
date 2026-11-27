@@ -86,6 +86,37 @@ const CROWD_INI: &str = "[world]\r\nenabled=1\r\ndiag=1\r\npeds=1\r\nped_density
 // Set by the inject command for each launch, from the server's "crowd" rule.
 pub static LOCAL_CROWD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+// Set by the inject command for each launch: Unix locale for the game process, so Wine picks the
+// matching ANSI code page (ru_RU -> CP1251). "" leaves the environment alone. Ignored on Windows.
+pub static GAME_LOCALE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+const GAME_LOCALES: &[&str] = &["ru_RU.UTF-8", "pl_PL.UTF-8", "el_GR.UTF-8", "tr_TR.UTF-8", "en_US.UTF-8"];
+
+// Trust boundary: only allowlisted locales reach the game's environment.
+fn allowed_game_locale(v: &str) -> &str {
+    if v.is_empty() || GAME_LOCALES.contains(&v) {
+        v
+    } else {
+        log::warn!("[run_samp] ignoring unknown game locale '{}'", v);
+        ""
+    }
+}
+
+pub fn set_game_locale(v: Option<&str>) {
+    *GAME_LOCALE.lock().unwrap_or_else(|e| e.into_inner()) = allowed_game_locale(v.unwrap_or("")).to_string();
+}
+
+#[cfg(test)]
+mod game_locale_tests {
+    use super::allowed_game_locale;
+    #[test]
+    fn allowlist() {
+        assert_eq!(allowed_game_locale(""), "");
+        assert_eq!(allowed_game_locale("ru_RU.UTF-8"), "ru_RU.UTF-8");
+        assert_eq!(allowed_game_locale("ru_RU.UTF-8; rm -rf ~"), "");
+        assert_eq!(allowed_game_locale("C"), "");
+    }
+}
+
 fn stage_crowd(game_dir: &std::path::Path) -> Option<std::path::PathBuf> {
     let ini = game_dir.join("omp-crowd.ini");
     if !LOCAL_CROWD.load(std::sync::atomic::Ordering::SeqCst) {
@@ -545,6 +576,13 @@ pub async fn run_samp(
     let _one_launch = LAUNCH_LOCK.lock().await;
     let launch_gen = LAUNCH_GEN.load(std::sync::atomic::Ordering::SeqCst);
     let game_dir = PathBuf::from(executable_dir);
+    let locale = GAME_LOCALE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let locale_env: Vec<(&str, String)> = if locale.is_empty() {
+        Vec::new()
+    } else {
+        info!("[run_samp] game locale LC_ALL/LANG={}", locale);
+        vec![("LC_ALL", locale.clone()), ("LANG", locale)]
+    };
     let wine_channels = if detailed {
         DETAILED_WINE_CHANNELS
     } else {
@@ -691,6 +729,7 @@ pub async fn run_samp(
             let mut cmd = Command::new(wine);
             cmd.env("WINEPREFIX", &pfx)
                 .env("WINEDEBUG", wine_channels)
+                .envs(locale_env.clone())
                 .arg(&exe_path)
                 .args(&game_args)
                 .current_dir(&game_dir)
@@ -710,6 +749,7 @@ pub async fn run_samp(
         info!("[run_samp] wine fallback exe='{}' debug=off", exe_path.display());
         return Command::new(wine)
             .env("WINEPREFIX", &pfx)
+            .envs(locale_env.clone())
             .arg(&exe_path)
             .args(&game_args)
             .current_dir(&game_dir)
@@ -870,7 +910,7 @@ pub async fn run_samp(
         let log_path = start_session_log(&game_dir, &header);
 
         let mut cmd = Command::new(cxstart);
-        cmd.arg("--bottle").arg(&bottle);
+        cmd.envs(locale_env.clone()).arg("--bottle").arg(&bottle);
         if let Some(ref p) = log_path {
             cmd.arg("--cx-log").arg(p).arg("--debugmsg").arg(wine_channels);
             info!("[run_samp] session log -> {}", p.display());
@@ -929,7 +969,8 @@ pub async fn run_samp(
 
     launch_still_wanted(launch_gen)?;
     let mut cmd = Command::new(cxstart);
-    cmd.arg("--bottle")
+    cmd.envs(locale_env)
+        .arg("--bottle")
         .arg(&bottle)
         .arg(&injector_win)
         .args(["--spawn", &exe_win, &args_str])

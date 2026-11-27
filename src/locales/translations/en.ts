@@ -180,6 +180,10 @@ export default {
     "The selected file contains invalid data. Please select a valid favorites list file.",
   settings_custom_game_exe_label: "Custom game executable name",
   settings_model_cache_folder_label: "Models cache folder",
+  settings_game_locale_label: "Game text encoding",
+  settings_game_locale_help:
+    "Fixes garbled non-Latin text in server dialogs and chat. Applies on next launch.",
+  settings_game_locale_default: "Default (system)",
   settings_model_cache_folder_error: "Could not update the models cache folder",
   unable_to_find_custom_game_exe_title:
     "Unable to find custom game executable!",

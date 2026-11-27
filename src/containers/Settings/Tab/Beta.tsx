@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { t } from "i18next";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import IOSSwitch from "../../../components/IOSSwitch";
+import ThemedDropdown from "../../../components/ThemedDropdown";
 import Text from "../../../components/Text";
 import { useMessageBox } from "../../../states/messageModal";
 import { useSettings } from "../../../states/settings";
@@ -83,7 +84,17 @@ const Beta = () => {
     setWindowedMode,
     localCrowd,
     setLocalCrowd,
+    gameLocale,
+    setGameLocale,
   } = useSettings();
+  const localeOptions: [string, string][] = [
+    ["", t("settings_game_locale_default")],
+    ["ru_RU.UTF-8", "Cyrillic (Windows-1251)"],
+    ["pl_PL.UTF-8", "Central European (Windows-1250)"],
+    ["el_GR.UTF-8", "Greek (Windows-1253)"],
+    ["tr_TR.UTF-8", "Turkish (Windows-1254)"],
+    ["en_US.UTF-8", "Western (Windows-1252)"],
+  ];
 
   const revealLogs = () => {
     invoke("open_in_finder", { path: `${gtasaPath}/omp-logs` }).catch(() =>
@@ -238,6 +249,25 @@ const Beta = () => {
         })}
         value={localCrowd}
         onChange={setLocalCrowd}
+      />
+
+      <View
+        style={[styles.divider, { backgroundColor: `${theme.textPrimary}14` }]}
+      />
+
+      <Text semibold size={2} color={theme.textPrimary}>
+        {t("settings_game_locale_label")}
+      </Text>
+      <Text size={1} color={`${theme.textPrimary}88`} style={styles.sectionSub}>
+        {t("settings_game_locale_help")}
+      </Text>
+      <ThemedDropdown
+        dropUp
+        value={(localeOptions.find(([v]) => v === gameLocale) ?? localeOptions[0])[1]}
+        items={localeOptions.map(([, l]) => l)}
+        onChange={(label) =>
+          setGameLocale(localeOptions.find(([, l]) => l === label)?.[0] ?? "")
+        }
       />
     </ScrollView>
   );

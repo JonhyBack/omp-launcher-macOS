@@ -42,6 +42,8 @@ interface SettingsPersistentState {
   // Settings → Beta → Local crowd: GTA's own pedestrians and traffic (omp-crowd.dll) on servers
   // that allow it (their info says "crowd: yes"). The player's own switch; on by default.
   localCrowd: boolean;
+  // macOS: locale the game runs under (selects the ANSI code page for server text). "" = system.
+  gameLocale: string;
   // Auto-retry after a crash (Settings → Advanced): when the game dies while
   // it's starting - on macOS that's usually CrossOver's intermittent CoreAudio
   // abort - open it again, up to three times, saying so on the launch screen.
@@ -70,6 +72,7 @@ interface SettingsPersistentState {
   setTextFix: (enabled: boolean) => void;
   setWindowedMode: (enabled: boolean) => void;
   setLocalCrowd: (enabled: boolean) => void;
+  setGameLocale: (locale: string) => void;
   setAutoRetry: (enabled: boolean) => void;
   setTelemetryEnabled: (enabled: boolean) => void;
   setTelemetryConsentVersion: (version: string) => void;
@@ -95,6 +98,7 @@ const useSettings = create<SettingsPersistentState>()(
       textFix: true,
       windowedMode: true,
       localCrowd: true,
+      gameLocale: "",
       autoRetry: true,
       telemetryEnabled: true,
       telemetryConsentVersion: "",
@@ -128,6 +132,7 @@ const useSettings = create<SettingsPersistentState>()(
       setTextFix: (enabled) => set({ textFix: enabled }),
       setWindowedMode: (enabled) => set({ windowedMode: enabled }),
       setLocalCrowd: (enabled) => set({ localCrowd: enabled }),
+      setGameLocale: (locale) => set({ gameLocale: locale }),
       setAutoRetry: (enabled) => set({ autoRetry: enabled }),
       setTelemetryEnabled: (enabled) => set({ telemetryEnabled: enabled }),
       setTelemetryConsentVersion: (version) =>
