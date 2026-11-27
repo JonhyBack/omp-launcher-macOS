@@ -367,8 +367,9 @@ const App = memo(() => {
     initializeApp();
     setupGameMonitoring();
 
+    let offscreenInterval: ReturnType<typeof setInterval> | undefined;
     if (IN_GAME) {
-      setInterval(async () => {
+      offscreenInterval = setInterval(async () => {
         appWindow.setPosition(new LogicalPosition(-15000, -15000));
 
         const visible = await appWindow.isVisible();
@@ -379,6 +380,7 @@ const App = memo(() => {
     }
 
     return () => {
+      clearInterval(offscreenInterval);
       killResizeListener?.();
       killTrafficLightListeners.forEach((kill) => kill());
       if (processCheckInterval.current) {

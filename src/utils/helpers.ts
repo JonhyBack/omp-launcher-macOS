@@ -41,8 +41,10 @@ export const mapAPIResponseServerListToAppStructure = (
   list: readonly APIResponseServer[]
 ): Server[] => {
   return list.map((server): Server => {
-    const [ip, portStr] = server.core.ip.split(":");
-    const port = parseInt(portStr, 10);
+    const addr = server.core.ip;
+    const sep = addr.lastIndexOf(":");
+    const ip = sep < 0 ? addr : addr.slice(0, sep);
+    const port = parseInt(sep < 0 ? "" : addr.slice(sep + 1), 10);
 
     return {
       hostname: server.core.hn,
@@ -64,27 +66,29 @@ export const mapAPIResponseServerListToAppStructure = (
   });
 };
 
+// Per list type: favorites and internet runs must not cancel each other.
+const batchGeneration = { favorites: 0, internet: 0 };
+
 const updateServersInBatches = (
   servers: Server[],
   listType: "favorites" | "internet"
 ): void => {
   if (!servers.length) return;
 
+  const generation = ++batchGeneration[listType];
   const batches = chunk(servers, SERVER_UPDATE_CONFIG.BATCH_SIZE);
 
-  batches.forEach((batch, batchIndex) => {
-    setTimeout(
-      () => {
-        batch.forEach((server) => {
-          if (server) {
-            queryServer(server, listType, "basic");
-          }
-        });
-      },
-      SERVER_UPDATE_CONFIG.INITIAL_DELAY +
-        batchIndex * SERVER_UPDATE_CONFIG.BATCH_DELAY
-    );
-  });
+  // One chained timer; a newer call makes this run stale and stops it.
+  const run = (batchIndex: number) => {
+    if (generation !== batchGeneration[listType] || batchIndex >= batches.length) return;
+    batches[batchIndex].forEach((server) => {
+      if (server) {
+        queryServer(server, listType, "basic");
+      }
+    });
+    setTimeout(() => run(batchIndex + 1), SERVER_UPDATE_CONFIG.BATCH_DELAY);
+  };
+  setTimeout(() => run(0), SERVER_UPDATE_CONFIG.INITIAL_DELAY);
 };
 
 export const fetchServers = async (cached: boolean = true): Promise<void> => {
@@ -121,7 +125,7 @@ const parseArmVersion = (v: string): number[] | null => {
   return [+m[1], +m[2], +m[3], channel, m[5] ? +m[5] : 0];
 };
 
-const isNewer = (remote: string, local: string): boolean => {
+export const isNewer = (remote: string, local: string): boolean => {
   const r = parseArmVersion(remote);
   const l = parseArmVersion(local);
   if (!r || !l) return false;

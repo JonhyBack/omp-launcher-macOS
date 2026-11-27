@@ -629,7 +629,26 @@ pub struct AppliedRoute {
 ///   3. Else create our aggregate over the built-in speakers and switch to it.
 /// Returns what we did so the caller can restore on quit.
 pub fn apply_audio_route_fix() -> Result<AppliedRoute, String> {
-    let current = default_output_device().ok_or("no default output device")?;
+    let mut current = default_output_device().ok_or("no default output device")?;
+
+    // A crash mid-game leaves our aggregate as default; never treat it as the
+    // "previous" device. Move back to the built-in output and drop the aggregate.
+    if device_uid(current).as_deref() == Some(OUR_AGGREGATE_UID) {
+        warn!("[audio_fix] default output is a stale '{}'; cleaning up", OUR_AGGREGATE_NAME);
+        if let Some(builtin) = all_devices()
+            .into_iter()
+            .find(|d| *d != current && has_output_streams(*d) && transport_kind(*d).0)
+        {
+            if let Err(e) = set_default_output(builtin) {
+                warn!("[audio_fix] switch back to built-in output failed: {}", e);
+            }
+        }
+        // SAFETY: plain AudioObjectID by value; UID check above guarantees it is our aggregate.
+        let status = unsafe { AudioHardwareDestroyAggregateDevice(current) };
+        info!("[audio_fix] destroyed stale aggregate (status {})", status);
+        current = default_output_device().ok_or("no default output device")?;
+    }
+
     let (built_in, _bt) = transport_kind(current);
     let previous_uid = device_uid(current);
 

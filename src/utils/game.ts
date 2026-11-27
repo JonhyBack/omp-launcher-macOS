@@ -249,6 +249,10 @@ export const startGame = async (
   password: string,
   versionOverride?: SAMPDLLVersions
 ) => {
+  if (useGameLaunch.getState().launching) {
+    Log.warn("startGame ignored: a launch is already in progress");
+    return;
+  }
   const { addToRecentlyJoined } = usePersistentServers.getState();
   const { showMessageBox, hideMessageBox } = useMessageBox.getState();
   const { show: showSettings } = useSettingsModal.getState();
@@ -515,14 +519,47 @@ export const startGame = async (
   const EARLY_CRASH_MS = 20_000;
   let audioRetries = 0;
 
+  const restoreAudioRoute = () => {
+    if (routeToRestore != null) {
+      invoke("restore_audio_route", {
+        previousUid: routeToRestore.previousUid,
+        destroyAggregate: routeToRestore.createdAggregate,
+      }).catch(() => {});
+      routeToRestore = null;
+    }
+  };
+  const showLaunchFailed = (description: string) =>
+    showMessageBox({
+      title: t("launch_failed_title"),
+      description,
+      buttons: [{ title: t("close"), onPress: hideMessageBox }],
+    });
+
   // The actual launch. Wrapped so the macOS audio-crash gate below can hold it
   // behind a prompt and only fire it once the user chooses to continue.
   const doLaunch = async () => {
     setGateOpen(false);
     setPaused(false);
     setLaunching(true);
-    const injectIp = await getIpAddress(server.ip);
-    const ompFile = await getLocalPath("omp", "omp-client.dll");
+    let injectIp: string | null;
+    let ompFile: string;
+    try {
+      injectIp = await getIpAddress(server.ip);
+      ompFile = await getLocalPath("omp", "omp-client.dll");
+    } catch (e) {
+      Log.error("Launch preparation failed:", e);
+      setLaunching(false);
+      restoreAudioRoute();
+      showLaunchFailed(String(e));
+      return;
+    }
+    if (injectIp == null) {
+      Log.error(`Couldn't resolve server address ${server.ip}`);
+      setLaunching(false);
+      restoreAudioRoute();
+      showLaunchFailed(t("launch_failed_resolve", { host: server.ip }));
+      return;
+    }
     invoke("inject", {
       name: nickname,
       ip: injectIp,
@@ -562,7 +599,13 @@ export const startGame = async (
             { title: t("cancel"), onPress: hideMessageBox },
           ],
         });
+        return;
       }
+      // Stops the poll below (tick returns when not launching), so no retry.
+      Log.error("inject failed:", e);
+      setLaunching(false);
+      restoreAudioRoute();
+      showLaunchFailed(String(e));
     })
     .finally(() => {
         const POLL_MS = 800;
@@ -589,6 +632,10 @@ export const startGame = async (
         // a previous attempt set up (it's restored when the game quits or we
         // give up), or put one in place now if the speakers are still the output.
         const relaunch = async () => {
+          if (!useGameLaunch.getState().launching) {
+            restoreAudioRoute();
+            return;
+          }
           if (audioFix && routeToRestore == null) {
             try {
               const now = await invoke<{ builtIn: boolean; name: string | null }>("get_audio_output_info");
@@ -607,6 +654,10 @@ export const startGame = async (
             } catch (e) {
               Log.warn("[audio_fix] route fix before retry failed:", e);
             }
+          }
+          if (!useGameLaunch.getState().launching) {
+            restoreAudioRoute();
+            return;
           }
           doLaunch();
         };

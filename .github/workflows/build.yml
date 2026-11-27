@@ -11,6 +11,9 @@ on:
 jobs:
   build-omp-launcher:
     name: Windows build
+    permissions:
+      actions: read
+      contents: read
     runs-on: windows-latest
     env:
       CAN_SIGN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
@@ -18,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Setup Scoop
-        uses: MinoruSekine/setup-scoop@v5
+        uses: MinoruSekine/setup-scoop@f1cc59be496ed3a1801a5f64efe5c60ba3d6bb75 # v5
 
       - name: Setup NSIS
         run: |
@@ -30,7 +33,7 @@ jobs:
         with:
           node-version: 20
 
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
           toolchain: nightly-2026-08-08 # Tauri v2 needs >= 1.90; nightly kept for dll-syringe (same pin as release-macos.yml)
 
@@ -70,7 +73,7 @@ jobs:
 
       - name: Sign launcher
         if: env.CAN_SIGN == 'true'
-        uses: signpath/github-action-submit-signing-request@v2
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: fcba8f0f-2f8a-4e8a-bb02-1734b44f73ca
@@ -125,7 +128,7 @@ jobs:
 
       - name: Sign installer
         if: env.CAN_SIGN == 'true'
-        uses: signpath/github-action-submit-signing-request@v2
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: fcba8f0f-2f8a-4e8a-bb02-1734b44f73ca

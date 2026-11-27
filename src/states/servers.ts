@@ -60,17 +60,47 @@ const upsertServer = (list: Server[], server: Server) => {
 const emitWithDelay = (event: string, payload: any) =>
   setTimeout(() => emit(event, { from: appWindow.label, payload }), 200);
 
-const useServers = create<ServersState>()((set, get) => ({
+// Replies arrive in several parts per server; coalesce them into one set() per interval.
+const FLUSH_DELAY = 250;
+const pendingUpdates = new Map<string, Server>();
+let flushTimer: ReturnType<typeof setTimeout> | undefined;
+
+const keyOf = (s: Server) => `${s.ip}:${s.port}`;
+
+// Not-yet-flushed version of a server, so readers don't build on stale data.
+const getPendingServer = (ip: string, port: number) =>
+  pendingUpdates.get(`${ip}:${port}`);
+
+const flushPendingUpdates = () => {
+  flushTimer = undefined;
+  if (!pendingUpdates.size) return;
+  const next = [...useServers.getState().servers];
+  const index = new Map<string, number>();
+  next.forEach((s, i) => index.set(keyOf(s), i));
+  let changed = false;
+  pendingUpdates.forEach((s, key) => {
+    const i = index.get(key);
+    if (i !== undefined) {
+      next[i] = s;
+      changed = true;
+    }
+  });
+  pendingUpdates.clear();
+  if (changed) useServers.setState({ servers: next });
+};
+
+const useServers = create<ServersState>()((set) => ({
   servers: [],
   selected: undefined,
   setSelected: (server) => set({ selected: server }),
-  setServers: (list) => set({ servers: list }),
-  updateServer: (server) =>
-    set({
-      servers: updateListItem([...get().servers], server, () => ({
-        ...server,
-      })),
-    }),
+  setServers: (list) => {
+    pendingUpdates.clear();
+    set({ servers: list });
+  },
+  updateServer: (server) => {
+    pendingUpdates.set(keyOf(server), { ...server });
+    flushTimer ??= setTimeout(flushPendingUpdates, FLUSH_DELAY);
+  },
 }));
 
 const usePersistentServers = create<ServersPersistentState>()(
@@ -196,4 +226,4 @@ const usePersistentServers = create<ServersPersistentState>()(
   })
 );
 
-export { usePersistentServers, useServers };
+export { getPendingServer, usePersistentServers, useServers };

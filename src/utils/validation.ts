@@ -52,10 +52,3 @@ export const validatePort = (port: number | string): boolean => {
   const portNum = typeof port === "string" ? parseInt(port, 10) : port;
   return !isNaN(portNum) && portNum >= 1 && portNum <= 65535;
 };
-
-export const validateServerEndpoint = (
-  ip: string,
-  port: number | string
-): boolean => {
-  return validateServerAddressIPv4(ip) && validatePort(port);
-};

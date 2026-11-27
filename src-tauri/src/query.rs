@@ -179,19 +179,24 @@ impl Query {
         Ok(amt)
     }
 
-    pub async fn recv(&self) -> Result<String> {
+    pub async fn recv(&self, expected: char) -> Result<String> {
+        // One deadline for the whole call; late or stale replies are skipped, not parsed.
+        let deadline = Instant::now() + Duration::from_secs(QUERY_TIMEOUT_SECS);
         let (buf, amt) = match &self.socket {
             QuerySocket::Tokio(socket) => {
                 let mut buf = [0; UDP_BUFFER_SIZE];
-                let amt = match timeout_at(
-                    Instant::now() + Duration::from_secs(QUERY_TIMEOUT_SECS),
-                    socket.recv(&mut buf),
-                )
-                .await
-                .map_err(|_| LauncherError::Network("Query timeout".to_string()))?
-                {
-                    Ok(amt) => amt,
-                    Err(error) => return Err(LauncherError::from(error)),
+                let amt = loop {
+                    let amt = match timeout_at(deadline, socket.recv(&mut buf))
+                        .await
+                        .map_err(|_| LauncherError::Network("Query timeout".to_string()))?
+                    {
+                        Ok(amt) => amt,
+                        Err(error) => return Err(LauncherError::from(error)),
+                    };
+                    if is_expected_reply(&buf[..amt], expected) {
+                        break amt;
+                    }
+                    log::debug!("[query] discarding unexpected reply (wanted '{}')", expected);
                 };
                 (buf, amt)
             }
@@ -202,10 +207,31 @@ impl Query {
                 let socket = socket.try_clone().map_err(|e| {
                     LauncherError::Network(format!("Failed to clone query socket: {}", e))
                 })?;
+                let deadline = deadline.into_std();
                 let (buf, received) = tokio::task::spawn_blocking(move || {
                     let mut buf = [0; UDP_BUFFER_SIZE];
-                    let received = socket.recv(&mut buf);
-                    (buf, received)
+                    loop {
+                        let remaining =
+                            deadline.saturating_duration_since(std::time::Instant::now());
+                        if remaining.is_zero() {
+                            let timed_out = std::io::Error::from(std::io::ErrorKind::TimedOut);
+                            return (buf, Err(timed_out));
+                        }
+                        // Shrink each read's timeout so the loop ends at the deadline.
+                        if let Err(error) = socket.set_read_timeout(Some(remaining)) {
+                            return (buf, Err(error));
+                        }
+                        match socket.recv(&mut buf) {
+                            Ok(amt) if is_expected_reply(&buf[..amt], expected) => {
+                                return (buf, Ok(amt))
+                            }
+                            Ok(_) => log::debug!(
+                                "[query] discarding unexpected reply (wanted '{}')",
+                                expected
+                            ),
+                            Err(error) => return (buf, Err(error)),
+                        }
+                    }
                 })
                 .await
                 .map_err(|e| {
@@ -227,25 +253,19 @@ impl Query {
             }
         };
 
-        if amt < 11 {
-            return Err(LauncherError::Network(
-                "No data received or packet too short".to_string(),
-            ));
-        }
-
         let query_type = buf[10] as char;
         let packet = Cursor::new(buf[11..amt].to_vec());
         match query_type {
-            QUERY_TYPE_INFO => self.build_info_packet(packet),
-            QUERY_TYPE_PLAYERS => self.build_players_packet(packet),
-            QUERY_TYPE_RULES => self.build_rules_packet(packet),
-            QUERY_TYPE_EXTRA_INFO => self.build_extra_info_packet(packet),
+            QUERY_TYPE_INFO => Self::build_info_packet(packet),
+            QUERY_TYPE_PLAYERS => Self::build_players_packet(packet),
+            QUERY_TYPE_RULES => Self::build_rules_packet(packet),
+            QUERY_TYPE_EXTRA_INFO => Self::build_extra_info_packet(packet),
             QUERY_TYPE_PING => Ok(String::from("pong")),
             _ => Err(LauncherError::Network("Unknown query type".to_string())),
         }
     }
 
-    fn build_info_packet(&self, mut packet: Cursor<Vec<u8>>) -> Result<String> {
+    fn build_info_packet(mut packet: Cursor<Vec<u8>>) -> Result<String> {
         let password = packet
             .read_i8()
             .map_err(|e| LauncherError::Parse(format!("Failed to read password flag: {}", e)))?
@@ -309,7 +329,7 @@ impl Query {
         serde_json::to_string(&data).map_err(|e| LauncherError::SerdeJson(e).into())
     }
 
-    fn build_extra_info_packet(&self, mut packet: Cursor<Vec<u8>>) -> Result<String> {
+    fn build_extra_info_packet(mut packet: Cursor<Vec<u8>>) -> Result<String> {
         let mut data = ExtraInfoPacket::default();
 
         let discord_link_len = packet.read_u32::<LittleEndian>().map_err(|e| {
@@ -375,7 +395,7 @@ impl Query {
         serde_json::to_string(&data).map_err(|e| LauncherError::SerdeJson(e).into())
     }
 
-    fn build_players_packet(&self, mut packet: Cursor<Vec<u8>>) -> Result<String> {
+    fn build_players_packet(mut packet: Cursor<Vec<u8>>) -> Result<String> {
         let player_count = packet
             .read_u16::<LittleEndian>()
             .map_err(|e| LauncherError::Parse(format!("Failed to read player count: {}", e)))?;
@@ -388,6 +408,7 @@ impl Query {
 
         let default_player = Player::default();
         let mut players = vec![default_player; player_count as usize];
+        let mut name_bufs: Vec<Vec<u8>> = Vec::with_capacity(player_count as usize);
 
         for i in 0..player_count {
             let player = &mut players[i as usize];
@@ -411,17 +432,25 @@ impl Query {
                     i, e
                 ))
             })?;
-            player.name = helpers::decode_buffer(player_name_buf).0;
+            name_bufs.push(player_name_buf);
 
             player.score = packet.read_i32::<LittleEndian>().map_err(|e| {
                 LauncherError::Parse(format!("Failed to read score for player {}: {}", i, e))
             })?;
         }
 
+        // Detect once over all names: tiny per-name inputs give inconsistent guesses and cost CPU.
+        if !name_bufs.is_empty() {
+            let encoding = helpers::detect_encoding(&name_bufs.concat());
+            for (player, name_buf) in players.iter_mut().zip(&name_bufs) {
+                player.name = encoding.decode(name_buf).0.into_owned();
+            }
+        }
+
         serde_json::to_string(&players).map_err(|e| LauncherError::SerdeJson(e).into())
     }
 
-    fn build_rules_packet(&self, mut packet: Cursor<Vec<u8>>) -> Result<String> {
+    fn build_rules_packet(mut packet: Cursor<Vec<u8>>) -> Result<String> {
         let rule_count = packet
             .read_u16::<LittleEndian>()
             .map_err(|e| LauncherError::Parse(format!("Failed to read rule count: {}", e)))?;
@@ -432,10 +461,9 @@ impl Query {
             ));
         }
 
-        let mut rules: Vec<Vec<String>> = Vec::new();
+        let mut rule_bufs: Vec<Vec<u8>> = Vec::with_capacity(rule_count as usize * 2);
 
         for i in 0..rule_count {
-            let mut rule: Vec<String> = Vec::new();
 
             let rule_name_len = packet.read_u8().map_err(|e| {
                 LauncherError::Parse(format!(
@@ -453,7 +481,7 @@ impl Query {
             packet.read_exact(&mut rule_name_buf).map_err(|e| {
                 LauncherError::Parse(format!("Failed to read rule name for rule {}: {}", i, e))
             })?;
-            rule.push(helpers::decode_buffer(rule_name_buf).0);
+            rule_bufs.push(rule_name_buf);
 
             let rule_value_len = packet.read_u8().map_err(|e| {
                 LauncherError::Parse(format!(
@@ -471,9 +499,17 @@ impl Query {
             packet.read_exact(&mut rule_value_buf).map_err(|e| {
                 LauncherError::Parse(format!("Failed to read rule value for rule {}: {}", i, e))
             })?;
-            rule.push(helpers::decode_buffer(rule_value_buf).0);
+            rule_bufs.push(rule_value_buf);
+        }
 
-            rules.push(rule);
+        // Same single detection as players: names and values interleaved, two per rule.
+        let mut rules: Vec<Vec<String>> = Vec::new();
+        if !rule_bufs.is_empty() {
+            let encoding = helpers::detect_encoding(&rule_bufs.concat());
+            rules = rule_bufs
+                .chunks(2)
+                .map(|pair| pair.iter().map(|b| encoding.decode(b).0.into_owned()).collect())
+                .collect();
         }
 
         serde_json::to_string(&rules).map_err(|e| LauncherError::SerdeJson(e).into())
@@ -571,7 +607,7 @@ pub async fn query_server(
 
     if info {
         let _ = q.send('i').await;
-        result.info = Some(match q.recv().await {
+        result.info = Some(match q.recv('i').await {
             Ok(p) => format!("{}", p),
             Err(e) => {
                 let error_details = ErrorResponse {
@@ -588,7 +624,7 @@ pub async fn query_server(
 
     if players {
         let _ = q.send('c').await;
-        result.players = Some(match q.recv().await {
+        result.players = Some(match q.recv('c').await {
             Ok(p) => format!("{}", p),
             Err(e) => {
                 let error_details = ErrorResponse {
@@ -605,7 +641,7 @@ pub async fn query_server(
 
     if rules {
         let _ = q.send('r').await;
-        result.rules = Some(match q.recv().await {
+        result.rules = Some(match q.recv('r').await {
             Ok(p) => format!("{}", p),
             Err(e) => {
                 let error_details = ErrorResponse {
@@ -658,7 +694,7 @@ pub async fn query_server(
 
         if should_request {
             let _ = q.send('o').await;
-            result.extra_info = Some(match q.recv().await {
+            result.extra_info = Some(match q.recv('o').await {
                 Ok(p) => format!("{}", p),
                 Err(e) => {
                     let error_details = ErrorResponse {
@@ -678,7 +714,7 @@ pub async fn query_server(
     if ping {
         let _ = q.send('p').await;
         let before = Instant::now();
-        match q.recv().await {
+        match q.recv('p').await {
             Ok(_p) => {
                 result.ping = Some(before.elapsed().as_millis() as u32);
             }
@@ -699,4 +735,179 @@ pub async fn query_server(
     });
 
     Ok(ret)
+}
+
+/// A reply is ours only if it carries the SA-MP header and echoes the opcode we sent.
+fn is_expected_reply(buf: &[u8], expected: char) -> bool {
+    buf.len() >= 11 && &buf[0..4] == SAMP_PACKET_HEADER && buf[10] as char == expected
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_expected_reply, Query};
+    use std::io::Cursor;
+
+    fn lp32(s: &[u8]) -> Vec<u8> {
+        let mut v = (s.len() as u32).to_le_bytes().to_vec();
+        v.extend_from_slice(s);
+        v
+    }
+
+    fn json(r: crate::errors::Result<String>) -> serde_json::Value {
+        serde_json::from_str(&r.expect("valid packet")).unwrap()
+    }
+
+    fn info_bytes() -> Vec<u8> {
+        let mut v = vec![1u8, 5, 0, 50, 0];
+        v.extend(lp32(b"My Server"));
+        v.extend(lp32(b"Freeroam"));
+        v.extend(lp32(b"English"));
+        v
+    }
+
+    fn players_bytes() -> Vec<u8> {
+        let mut v = 2u16.to_le_bytes().to_vec();
+        for (name, score) in [(&b"Alice"[..], 10i32), (&b"Bob"[..], -3)] {
+            v.push(name.len() as u8);
+            v.extend_from_slice(name);
+            v.extend(score.to_le_bytes());
+        }
+        v
+    }
+
+    fn rules_bytes() -> Vec<u8> {
+        let mut v = 1u16.to_le_bytes().to_vec();
+        v.push(7);
+        v.extend_from_slice(b"version");
+        v.push(5);
+        v.extend_from_slice(b"0.3.7");
+        v
+    }
+
+    fn extra_bytes() -> Vec<u8> {
+        let mut v = lp32(b"discord.gg/x");
+        v.extend(lp32(b"https://l"));
+        v.extend(lp32(b"https://d"));
+        v.extend(lp32(b"https://logo"));
+        v
+    }
+
+    type Builder = fn(Cursor<Vec<u8>>) -> crate::errors::Result<String>;
+
+    fn all() -> [(&'static str, Builder, Vec<u8>); 4] {
+        [
+            ("info", Query::build_info_packet, info_bytes()),
+            ("players", Query::build_players_packet, players_bytes()),
+            ("rules", Query::build_rules_packet, rules_bytes()),
+            ("extra_info", Query::build_extra_info_packet, extra_bytes()),
+        ]
+    }
+
+    #[test]
+    fn builders_parse_valid_packets() {
+        let info = json(Query::build_info_packet(Cursor::new(info_bytes())));
+        assert_eq!(info["password"], true);
+        assert_eq!(info["players"], 5);
+        assert_eq!(info["max_players"], 50);
+        assert_eq!(info["hostname"], "My Server");
+        assert_eq!(info["gamemode"], "Freeroam");
+        assert_eq!(info["language"], "English");
+
+        let players = json(Query::build_players_packet(Cursor::new(players_bytes())));
+        assert_eq!(players[0]["name"], "Alice");
+        assert_eq!(players[0]["score"], 10);
+        assert_eq!(players[1]["name"], "Bob");
+        assert_eq!(players[1]["score"], -3);
+
+        let rules = json(Query::build_rules_packet(Cursor::new(rules_bytes())));
+        assert_eq!(rules, serde_json::json!([["version", "0.3.7"]]));
+
+        let extra = json(Query::build_extra_info_packet(Cursor::new(extra_bytes())));
+        assert_eq!(extra["discord_link"], "discord.gg/x");
+        assert_eq!(extra["light_banner_url"], "https://l");
+        assert_eq!(extra["dark_banner_url"], "https://d");
+        assert_eq!(extra["logo_url"], "https://logo");
+    }
+
+    #[test]
+    fn builders_reject_truncated_packets() {
+        for (name, build, bytes) in all() {
+            // Every strict prefix cuts a count, a length field or a string body.
+            // extra_info's logo URL is optional, so only prefixes before it must fail.
+            let required = if name == "extra_info" { bytes.len() - 16 } else { bytes.len() };
+            for cut in 0..required {
+                assert!(
+                    build(Cursor::new(bytes[..cut].to_vec())).is_err(),
+                    "{name} accepted a packet truncated at {cut}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn builders_reject_oversized_lengths() {
+        use super::*;
+        // Each case is well-formed except one field one past its cap, so only the cap can reject it.
+        let over32 = |max: u32| lp32(&vec![b'a'; max as usize + 1]);
+        let over8 = |max: u8| {
+            let mut v = vec![max + 1];
+            v.extend(vec![b'a'; max as usize + 1]);
+            v
+        };
+        let entries = |count: u16, entry: &[u8]| {
+            let mut v = count.to_le_bytes().to_vec();
+            (0..count).for_each(|_| v.extend_from_slice(entry));
+            v
+        };
+
+        let mut info = vec![0u8; 5];
+        info.extend(over32(MAX_HOSTNAME_LENGTH));
+        info.extend(lp32(b"g"));
+        info.extend(lp32(b"l"));
+        let mut info_gm = vec![0u8; 5];
+        info_gm.extend(lp32(b"h"));
+        info_gm.extend(over32(MAX_GAMEMODE_LENGTH));
+        info_gm.extend(lp32(b"l"));
+        let players_count = entries(MAX_PLAYER_COUNT + 1, &[1, b'a', 0, 0, 0, 0]);
+        let mut player_name = 1u16.to_le_bytes().to_vec();
+        player_name.extend(over8(MAX_PLAYER_NAME_LENGTH));
+        player_name.extend(0i32.to_le_bytes());
+        let rules_count = entries(MAX_RULE_COUNT + 1, &[1, b'a', 1, b'b']);
+        let mut rule_value = 1u16.to_le_bytes().to_vec();
+        rule_value.extend([1, b'a']);
+        rule_value.extend(over8(MAX_RULE_VALUE_LENGTH));
+        let mut extra_discord = over32(MAX_DISCORD_LINK_LENGTH);
+        extra_discord.extend(lp32(b""));
+        extra_discord.extend(lp32(b""));
+        let mut extra_logo = lp32(b"");
+        extra_logo.extend(lp32(b""));
+        extra_logo.extend(lp32(b""));
+        extra_logo.extend(over32(MAX_LOGO_URL_LENGTH));
+
+        let cases: [(Builder, Vec<u8>); 8] = [
+            (Query::build_info_packet, info),
+            (Query::build_info_packet, info_gm),
+            (Query::build_players_packet, players_count),
+            (Query::build_players_packet, player_name),
+            (Query::build_rules_packet, rules_count),
+            (Query::build_rules_packet, rule_value),
+            (Query::build_extra_info_packet, extra_discord),
+            (Query::build_extra_info_packet, extra_logo),
+        ];
+        for (i, (build, bytes)) in cases.into_iter().enumerate() {
+            assert!(build(Cursor::new(bytes)).is_err(), "case {i} accepted");
+        }
+    }
+
+    #[test]
+    fn is_expected_reply_checks_header_opcode_and_length() {
+        let reply = b"SAMP\x7f\x00\x00\x01\x61\x1ei\x00";
+        assert!(is_expected_reply(reply, 'i'));
+        assert!(!is_expected_reply(reply, 'c'));
+        let mut bad_header = reply.to_vec();
+        bad_header[0] = b'X';
+        assert!(!is_expected_reply(&bad_header, 'i'));
+        assert!(!is_expected_reply(&reply[..10], 'i'));
+        assert!(!is_expected_reply(b"", 'i'));
+    }
 }

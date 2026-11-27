@@ -34,4 +34,4 @@ Architecture: `../ARCHITECTURE.md` §3. Module map and platform gating:
 ## Verify
 
 `cargo check --manifest-path src-tauri/Cargo.toml` (no new warnings) and `cargo test …` if you touched
-`injector.rs`. Behaviour: `yarn tauri build --debug --no-bundle`, run, read the log.
+`injector.rs`, `query.rs`, `samp.rs` or `commands.rs` (the files with tests). Behaviour: `yarn tauri build --debug --no-bundle`, run, read the log.

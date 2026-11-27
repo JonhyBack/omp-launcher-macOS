@@ -12,7 +12,9 @@ Target version: `$ARGUMENTS` (if empty, propose the next one from the current ve
 Format: `<upstream>-arm.N` (stable) or `<upstream>-arm-beta.N` (beta), e.g. `1.7.0-arm-beta.5`.
 `<upstream>` is the upstream launcher version this fork is based on. The tag is `v` + version;
 pushing a `v*-arm*` tag runs `.github/workflows/release-macos.yml`, which builds with `yarn pkg`
-and publishes a GitHub **pre-release** with `.github/macos-release-notes.md`.
+and publishes a GitHub **pre-release** with `.github/macos-release-notes.md`. The workflow's first step
+fails the run if the tag (minus `v`) differs from the version in any of the three files, so step 2 must be
+committed and pushed together with the tag.
 
 ## Steps
 

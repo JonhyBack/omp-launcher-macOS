@@ -10,22 +10,37 @@ use log::info;
 
 /// Decodes a buffer of bytes into a string, detecting the encoding
 pub fn decode_buffer(buf: Vec<u8>) -> (String, String) {
+    let actual_encoding = detect_encoding(&buf);
+
+    // Decode the buffer using the determined encoding
+    // Note: Error handling for decoding errors is intentionally omitted.
+    // In cases where there are minor errors in the text (like a few corrupted characters),
+    // this approach ensures that the text is still usable, albeit with some minor imperfections.
+    let (decoded, _, _had_errors) = actual_encoding.decode(&buf);
+    let buff_output = decoded.into_owned();
+
+    // Return the decoded string and the encoding name
+    (buff_output, actual_encoding.name().to_string())
+}
+
+/// Guesses the encoding of a buffer of bytes
+pub fn detect_encoding(buf: &[u8]) -> &'static Encoding {
     // Using chardetng for encoding detection
     let mut detector = EncodingDetector::new();
-    detector.feed(&buf, true);
+    detector.feed(buf, true);
     let chardetng_encoding = detector.guess(None, true).name().to_lowercase();
 
     // Using chardet for encoding detection
-    let chardet_encoding = charset2encoding(&detect(&buf).0).to_string().to_lowercase();
+    let chardet_encoding = charset2encoding(&detect(buf).0).to_string().to_lowercase();
 
     // Using charset_normalizer_rs for encoding detection
-    let charset_normalizer_encoding = from_bytes(&buf, None)
+    let charset_normalizer_encoding = from_bytes(&buf.to_vec(), None)
         .get_best()
         .map(|cd| cd.encoding().to_string().to_lowercase())
         .unwrap_or_else(|| "not_found".to_string());
 
     // Determine the most likely actual encoding
-    let actual_encoding = if chardet_encoding == "ascii" && charset_normalizer_encoding == "ascii" {
+    if chardet_encoding == "ascii" && charset_normalizer_encoding == "ascii" {
         // Default to UTF-8 if both chardet and charset normalizer detect ASCII
         Encoding::for_label("UTF_8".as_bytes()).unwrap_or(UTF_8)
     } else if ((chardet_encoding == "koi8-r" && charset_normalizer_encoding == "koi8-r")
@@ -59,25 +74,7 @@ pub fn decode_buffer(buf: Vec<u8>) -> (String, String) {
     } else {
         // Default to the encoding detected by chardetng
         Encoding::for_label(chardetng_encoding.as_bytes()).unwrap_or(UTF_8)
-    };
-
-    // Decode the buffer using the determined encoding
-    // Note: Error handling for decoding errors is intentionally omitted.
-    // In cases where there are minor errors in the text (like a few corrupted characters),
-    // this approach ensures that the text is still usable, albeit with some minor imperfections.
-    let (decoded, _, _had_errors) = actual_encoding.decode(&buf);
-    let buff_output = decoded.into_owned();
-
-    // Print debug information
-    // messages.push(format!("\tfinal: {}", actual_encoding.name().to_string()));
-    // for message in messages {
-    //     print!("{}", message);
-    //     print!("\t");
-    // }
-    // println!();
-
-    // Return the decoded string and the encoding name
-    (buff_output, actual_encoding.name().to_string())
+    }
 }
 
 /// True if a process looks like the GTA SA game (native or under Wine).

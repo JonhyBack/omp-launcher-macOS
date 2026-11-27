@@ -6,7 +6,7 @@ here requires rebuilding the launcher. Details: `../ARCHITECTURE.md` §5.
 
 | File | Built from | Rebuild |
 |---|---|---|
-| `injector.exe` | github.com/Mac-Andreas/omp-wine-injector | Replace the binary and bump `BUNDLED_INJECTOR_VERSION` in `src/containers/LoadingScreen/index.tsx` |
+| `injector.exe` | github.com/Mac-Andreas/omp-wine-injector | Replace the binary (it is only embedded; the launcher never downloads it) |
 | `samp-loader/vorbisFile.dll` | `samp-loader/loader.c` + `loader.def` | `brew install mingw-w64 && make -C tools/samp-loader` (i686, static) |
 | `windowedmode/windowedmode.dll`, `.ini` | github.com/Mac-Andreas/omp-windowedmode | Replace binary; the `.ini` defaults are rewritten by `fit_window` at launch |
 | `omp-crowd/omp-crowd.dll` | not in this repo | Replace binary only |
@@ -18,3 +18,18 @@ here requires rebuilding the launcher. Details: `../ARCHITECTURE.md` §5.
 - The loader's DLL order (windowedmode → samp → omp-client → crowd) mirrors the injector's list in
   `run_samp`; change both together.
 - Anything newly staged into the bottle must also be removed by `uninstall_macos_samp_files`.
+
+## Provenance
+
+SHA-256 of the committed binaries (`shasum -a 256`). Update the row whenever a binary changes.
+
+| Path | SHA-256 | Source |
+|---|---|---|
+| `tools/injector.exe` | `3bcea2bdacdde0457721a72d7d7ed92c2de055ba4ec2fe9941f5aec062c17950` | Mac-Andreas/omp-wine-injector (per docs); release/version unknown — record on next update |
+| `tools/omp-crowd/omp-crowd.dll` | `901f5a669eee6415bcedc50af270024a78455f77c295b7166743f0d385103a74` | unknown (not in repo) — record on next update |
+| `tools/windowedmode/windowedmode.dll` | `ec395bbd62ae2a1deb736948235b6d6380bc225f8b3b739ec07b67d1ed88273f` | Mac-Andreas/omp-windowedmode (per docs); release unknown — record on next update |
+| `tools/samp-loader/vorbisFile.dll` | `f3b3ecc6fcf5546a165197d2fd2c41ca267e31baba9c35a4788beeab032e0b2c` | built from `tools/samp-loader/loader.c` + `loader.def` (`make`, mingw); toolchain version unrecorded, build may not be reproducible |
+| `src-tauri/extra/d3dx9_25.dll` | `4c54df27ce84d21b2924e64ff79b13e7876ce85d8e0c9c1d0abd8da73888187a` | unknown (commit "ship d3dx9_25.dll in repository for easier installer creation") — record on next update |
+| `src-tauri/extra/MicrosoftEdgeWebview2Setup.exe` | `3c60fdbd71b468cf52fde6f780740a910c9d190e7023b1ac1217d427d794ccb1` | unknown — record on next update |
+| `src-tauri/extra/win.exe` | `94d77389b86a248c0428ad196aa66eb93e5d2d97795ce96a35014c1f0febaabd` | unknown — record on next update |
+| `src-tauri/nsis/nsis_tauri_utils.dll` | `5ef1f010f9a8be4ffe0913616f6c54acf403ee0b83d994821ae4b6716ec1d266` | unknown (Tauri NSIS helper plugin, inferred from name) — record on next update |

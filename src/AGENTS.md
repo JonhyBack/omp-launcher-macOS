@@ -16,6 +16,10 @@ zustand stores, i18next, Vite. Strict TypeScript (`noUnusedLocals/Parameters`).
 - **Backend calls:** `invoke` from `@tauri-apps/api/core`; the command must exist in
   `src-tauri/src/main.rs` `generate_handler!` (argument names are camelCase in JS, snake_case in Rust).
   Plugin calls need a permission in `src-tauri/capabilities/default.json`.
+- **CSP:** a new external host for `fetch`/axios/XHR needs a CSP update in
+  `src-tauri/tauri.conf.json` — both `app.security.csp` and `devCsp` (`connect-src` is a host allow-list;
+  `img-src` already allows any `https:`, `font-src` is `'self' data:`). Dev uses
+  `devCsp`, so a missing `csp` entry only fails in a built app. Inline scripts are blocked in builds.
 - **Tauri v2 APIs:** `getCurrentWebviewWindow()`; window helpers (`LogicalSize`, `currentMonitor`) from
   `@tauri-apps/api/window`; `fs.mkdir/remove`, non-recursive `readDir`; `os.*` are synchronous.
 - **Stores:** persisted stores use `createJSONStorage(() => stateStorage)` (= localStorage). Cross-window

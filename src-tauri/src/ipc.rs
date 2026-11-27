@@ -79,7 +79,9 @@ fn send_overlay_window_id(pid: i32, connection_id: u64, id: Option<u32>) {
             }
             client.overlay_window_id = id;
             let window_id = client.overlay_window_id.unwrap_or(0);
-            if let Err(error) = writeln!(client.stream, "overlay_window_id:{}", window_id) {
+            // One write_all so the line can't interleave with send_message_to_game (writes unlocked).
+            let line = format!("overlay_window_id:{}\n", window_id);
+            if let Err(error) = client.stream.write_all(line.as_bytes()) {
                 log::warn!("Failed to send overlay HWND to game {}: {}", pid, error);
             }
         }
@@ -309,25 +311,31 @@ pub fn listen_for_ipc(app_handle: AppHandle) {
 
 #[tauri::command]
 pub fn send_message_to_game(id: i32, message: &str) -> std::result::Result<(), String> {
-    let mut clients = GAME_CLIENTS.lock().map_err(|_| {
-        crate::errors::LauncherError::InternalError("Failed to acquire stream lock".to_string())
-            .to_string()
-    })?;
+    // Clone the stream under the lock, write outside it: a stuck client must not block other IPC users.
+    let stream = {
+        let clients = GAME_CLIENTS.lock().map_err(|_| {
+            crate::errors::LauncherError::InternalError("Failed to acquire stream lock".to_string())
+                .to_string()
+        })?;
+        clients.get(&id).map(|client| client.stream.try_clone())
+    };
 
-    if let Some(client) = clients.get_mut(&id) {
-        let full_message = format!("{}\n", message);
-        client
-            .stream
-            .write_all(full_message.as_bytes())
-            .map_err(|e| {
-                crate::errors::LauncherError::Network(format!("Failed to write to stream: {}", e))
+    match stream {
+        Some(stream) => {
+            let full_message = format!("{}\n", message);
+            stream
+                .and_then(|mut stream| stream.write_all(full_message.as_bytes()))
+                .map_err(|e| {
+                    crate::errors::LauncherError::Network(format!(
+                        "Failed to write to stream: {}",
+                        e
+                    ))
                     .to_string()
-            })?;
-        return Ok(());
-    } else {
-        log::warn!("No IPC stream found for process ID: {}", id);
-        return Err(
-            crate::errors::LauncherError::NotFound("no_stream_found".to_string()).to_string(),
-        );
+                })
+        }
+        None => {
+            log::warn!("No IPC stream found for process ID: {}", id);
+            Err(crate::errors::LauncherError::NotFound("no_stream_found".to_string()).to_string())
+        }
     }
 }

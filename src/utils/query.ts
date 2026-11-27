@@ -1,5 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import { usePersistentServers, useServers } from "../states/servers";
+import {
+  getPendingServer,
+  usePersistentServers,
+  useServers,
+} from "../states/servers";
 import { Log } from "./logger";
 import { ListType, Server } from "./types";
 
@@ -318,6 +322,10 @@ const getServerFromList = (
   port: number,
   listType: ListType
 ): Server | undefined => {
+  if (listType === "internet" || listType === "partners") {
+    const pending = getPendingServer(ip, port);
+    if (pending) return pending;
+  }
   const list = getListBasedOnType(listType);
   return list.find((server) => server.ip === ip && server.port === port);
 };

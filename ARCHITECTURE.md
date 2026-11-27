@@ -95,6 +95,10 @@ flowchart LR
 | Window chrome | `set_traffic_lights`, `realign_traffic_lights` |
 | Misc | `query_server`, `send_message_to_game`, `get_uri_scheme_value`, `is_wine`, `resolve_hostname`, `log_info/warn/error` |
 
+Hardening: `extract_7z` rejects entries whose path escapes the output dir; `copy_files_to_gtasa` only
+skips locked `.ttf` files (any other copy error fails); `open_in_finder` opens existing plain folders only
+(not files or `.app` bundles).
+
 Errors: most commands return `Result<_, String>` with ad-hoc prefixes (`game_not_found:`, `need_admin`, …)
 that the frontend matches on. `LauncherError` (serialised as its `Display`) is used by `query_server`.
 `AccessDenied` (OS error 5/740) becomes the `need_admin` sentinel.
@@ -124,6 +128,8 @@ sequenceDiagram
 ```
 
 - **Cancel:** `kill_game` bumps `LAUNCH_GEN`; `launch_still_wanted(gen)` aborts just before spawning.
+- **Vorbis proxy restore:** `restore_vorbis_proxy` (shared with `uninstall_macos_samp_files`) renames
+  `vorbisFile_o.dll` over `vorbisFile.dll` atomically, so a failed rename leaves the proxy, never no DLL.
 - **Registry writes** (into the bottle): `HKCU\Software\SAMP` (exe, PlayerName); Wine `Drivers\Audio=coreaudio`;
   DirectSound emulation 48 kHz/16-bit (audio fix); Direct3D `OffscreenRenderingMode`/`csmt`/`MaxVersionGL`
   (render fix); font smoothing + `d3dx9_25=builtin` DllOverride (text fix).
@@ -131,7 +137,8 @@ sequenceDiagram
   the saved video mode in `gta_sa.set` (unit-tested).
 - **No CrossOver `cxstart`:** falls back to plain `wine` with `WINEPREFIX`; no injection when debug is off.
 - **Windows path:** spawn the exe, inject `samp.dll` → `omp-client.dll` → crowd via `dll-syringe` with retries;
-  waits for `vorbis` to be loaded. Flags (fixes, windowed) are ignored.
+  waits for `vorbis` to be loaded (bounded: 60 polls ≈ 30 s, errors if the game exits or never loads it).
+  Flags (fixes, windowed) are ignored.
 
 ### 3.4 IPC and overlay (`ipc.rs`, `wine_overlay.rs`)
 
@@ -140,21 +147,25 @@ sequenceDiagram
   Outbound: `overlay_window_id:<n>`; the UI can push any line via `send_message_to_game` (`connectv2:…`,
   `reconnect`, `close_overlay`).
 - `GAME_CLIENTS: pid → {stream, overlay_window_id, connection_id}`; `connection_id` stops a stale
-  connection from clobbering a reconnect.
+  connection from clobbering a reconnect. `send_message_to_game` clones the stream under the lock and
+  writes outside it, so a stuck client can't block other IPC users.
 - Under Wine (Windows build) the overlay WebView is captured (`CapturePreview` → WIC → BGRA, ≤30 fps) into
   shared memory `Local\omp_overlay_frame_<pid>` (magic `OMPF`, seqlock header) that `omp-wine.dll` reads.
 
 ### 3.5 Server query (`query.rs`)
 
 SA-MP UDP query: `"SAMP" + ip + port + opcode` (`i` info, `c` players, `r` rules, `o` open.mp extra, `p` ping).
-tokio `UdpSocket`, 2 s timeout; blocking socket via `spawn_blocking` under Wine. Per-server rate limit (1 s),
+tokio `UdpSocket`; blocking socket via `spawn_blocking` under Wine. `recv(expected)` runs under one 2 s
+deadline and skips (not parses) any datagram without the `SAMP` header and the expected opcode. Players
+and rules text encoding is detected once per packet (`helpers::detect_encoding` over all strings), not per string. Per-server rate limit (1 s),
 `o` at most every 3 s, one cached socket. Returns a JSON string whose fields are themselves JSON strings.
 
 ### 3.6 macOS-specific subsystems
 
 - **Audio (`audio.rs`):** on CrossOver 26 / macOS 26 / Apple Silicon, the game's 48 kHz stream on the
   built-in speakers crashes CoreAudio (game exit code 3). `apply_audio_route_fix` switches output to an
-  external device or a private aggregate device; `restore_audio_route` undoes it after the game exits.
+  external device or a private aggregate device; `restore_audio_route` undoes it after the game exits. If a crash left our aggregate as the default
+  output, `apply_audio_route_fix` first switches back to the built-in output and destroys the stale aggregate.
 - **Traffic lights (`commands.rs`, objc):** the overlay title bar breaks if `decorations` toggle at runtime,
   so buttons are hidden/shown and offset 7 pt via `standardWindowButton:`; positions re-derived after relayout.
 - **Focusing the game:** `NSRunningApplication` + `yieldActivationToApplication:` (macOS 14+).
@@ -183,7 +194,8 @@ capture. Globals: `Lazy`/`OnceLock`/atomics; `tokio::sync::Mutex` for `LAUNCH_LO
 
 `App` resizes to a 250×300 splash → `LoadingScreen` validates/downloads resources into `appLocalDataDir`:
 `samp_clients.7z` → `extract_7z` → MD5 check of every file (recursive walk) → `omp/omp-client.dll` (MD5 from
-`api.open.mp/launcher`) → `injector.exe` if a newer GitHub release than bundled `1.1.0` → `omp-wine.dll` (Wine only).
+`api.open.mp/launcher`) → `omp-wine.dll` (Wine only). Downloads are awaited; a failed validation triggers at
+most one re-download (then an error for SA-MP files; for omp-client the mismatching DLL is deleted).
 In parallel: server list fetch and update check. Then the window returns to its saved size and traffic lights appear.
 The in-game overlay skips all of this and instead polls `is_process_alive(pid)`.
 
@@ -207,12 +219,17 @@ password) → `startGame`: resolve game path (bottle autodetect) → install SA-
 (`get_macos_health`, `copy_files_to_gtasa`, `prepare_macos_samp_files`) → **audio gate** (built-in output →
 offer route fix) → `invoke("inject")` → poll `is_game_running` (30 s) → `focus_game_window` →
 **auto-retry** up to 3× if the game dies within 20 s → `restore_audio_route` on exit.
+Guards: `startGame` returns if `useGameLaunch.launching` is already set; cancelling clears it, which stops the
+poll and any retry; address-resolve/`inject` errors show a "couldn't start" dialog, reset the launching state
+and restore the audio route.
 
 ### 4.4 Server list
 
 `api.open.mp/servers/full` → `useServers`; favorites first. Background `basic` queries in batches of 2 every
-2 s; the selected server is pinged every 1 s with a full query every 5th tick. Results fan out to every list
-via `updateServerEveryWhere`.
+2 s, as one chained, cancellable timer per list type (a newer run supersedes it); the selected server is
+pinged every 1 s with a full query every 5th tick. Results fan out to every list via `updateServerEveryWhere`;
+`useServers.updateServer` buffers updates and flushes them in one `set` every 250 ms (`getPendingServer`
+lets readers see unflushed data).
 
 ### 4.5 External services
 
@@ -227,7 +244,7 @@ via `updateServerEveryWhere`.
 
 | File | Role | Source |
 |---|---|---|
-| `injector.exe` | Spawns the game and injects the DLL list (normal launch) | [Mac-Andreas/omp-wine-injector](https://github.com/Mac-Andreas/omp-wine-injector); newer releases downloaded at runtime |
+| `injector.exe` | Spawns the game and injects the DLL list (normal launch) | [Mac-Andreas/omp-wine-injector](https://github.com/Mac-Andreas/omp-wine-injector) (bundled only; never downloaded at runtime) |
 | `samp-loader/vorbisFile.dll` | Proxy for GTA's `vorbisFile.dll`; on `-c` loads windowedmode → samp → omp-client → crowd (debug launch) | `samp-loader/loader.c`, built by hand with mingw (`make`) |
 | `windowedmode/windowedmode.dll` + `.ini` | Bordered windowed mode | [Mac-Andreas/omp-windowedmode](https://github.com/Mac-Andreas/omp-windowedmode) |
 | `omp-crowd/omp-crowd.dll` | "Local crowd" beta; inert without its `.ini` | not in repo |
@@ -238,7 +255,7 @@ All are 32-bit PE files embedded via `include_bytes!` in `injector.rs`. Changing
 
 | Location | Contents |
 |---|---|
-| `~/Library/Application Support/mp.open.launcher/` | `omp-launcher.log`, `samp/` (client files), `omp/omp-client.dll`, `injector.exe` |
+| `~/Library/Application Support/mp.open.launcher/` | `omp-launcher.log`, `samp/` (client files), `omp/omp-client.dll` |
 | WebView localStorage | All persisted settings and lists (§4.2), telemetry anonymous id |
 | Bottle game dir | `samp.dll`, `omp-client.dll`, `omp-injector.exe`, `windowedmode.*`, `omp-crowd.*`, `vorbisFile_o.dll` (debug), `omp-logs/session_*.log` |
 | Bottle `drive_c/users/*/Documents/GTA San Andreas User Files/` | `gta_sa.set` (video mode patch), SA-MP user cache |
@@ -261,23 +278,29 @@ All are 32-bit PE files embedded via `include_bytes!` in `injector.rs`. Changing
   plugins need explicit permissions. The `fs` scope is `**` (inherited from v1): the app writes into
   arbitrary bottle and game paths. Any script execution in the webview therefore implies full filesystem
   access — never render server-supplied strings as HTML.
-- Server data (names, rules, extra info) is untrusted and is length-capped in `query.rs`.
-- Downloads are integrity-checked by MD5 (SA-MP files, omp-client, omp-wine); `injector.exe` is trusted by
-  GitHub release version.
+- A CSP is set in `tauri.conf.json` (`csp`; `devCsp` adds the Vite dev origin and `unsafe-inline` scripts);
+  `connect-src` lists the allowed hosts. Capabilities were trimmed to the permissions actually used
+  (`upload:allow-download`, narrow `fs`/`core:window`/`os` entries). New external hosts need a CSP update.
+- Server data (names, rules, extra info) is untrusted and is length-capped in `query.rs`; the UI only
+  links server-supplied URLs that pass `validateWebUrl`.
+- Downloads are integrity-checked by MD5 (SA-MP files, omp-client, omp-wine); `injector.exe` is the bundled
+  `tools/` binary (no runtime download).
 - Telemetry is anonymous (random UUID) and opt-out; server IPs are not sent.
 
 ## 9. Build and release
 
 | Flow | Command | Output |
 |---|---|---|
-| Dev | `yarn tauri dev` (Vite :8050) | |
+| Dev | `yarn tauri dev` (`yarn start`; Vite :8050, localhost only; `devCsp`) | |
 | macOS pkg (CI) | `yarn pkg` = `tauri build --target aarch64-apple-darwin` + `scripts/copy-pkg.mjs` (`pkgbuild`) | `dist/omp-launcher_<ver>_aarch64.pkg` |
-| macOS pkg (local, README) | `scripts/build-macos.sh` (productbuild, license, postinstall) | repo root `.pkg` — see debt list |
+| macOS pkg (local, legacy) | `scripts/build-macos.sh` (productbuild, license, postinstall) | repo root `.pkg` — broken, see debt list; README uses `yarn pkg` |
 | Windows | `yarn release` (i686) + `yarn installer` (NSIS) | CI artifacts, optional SignPath |
 
 Version lives in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`. Tag `v<upstream>-arm[-beta].N`
 → `release-macos.yml` publishes a GitHub pre-release. The in-app update check reads this fork's releases only.
-Rust: ≥ 1.90 (Tauri v2), CI pins `nightly-2026-08-08`.
+Rust: ≥ 1.90 (Tauri v2), CI pins `nightly-2026-08-08` in both workflows. `release-macos.yml` fails early when
+the tag (minus `v`) differs from any of the three version files. Workflow actions are pinned by commit SHA;
+the Windows job in `build.yml` has `actions: read`, `contents: read` only.
 
 ## 10. Known issues and technical debt
 
@@ -297,6 +320,6 @@ Verified in code unless marked *(inferred)*.
 | Backend | macOS deeplinks not registered; overlay inert on macOS *(inferred from code paths)*. |
 | Backend | `commands.rs` `OpenProcess` needs `windows-sys` feature `Win32_System_Threading` (not listed). |
 | Build | `build-macos.sh` expects `Open Multiplayer.app` but the bundle is `omp-launcher.app`; `pkg-scripts/preinstall` kills `Open Multiplayer` (no such process). |
-| Build | `nsis/installer.nsi` is a v1-era template, unverified against the v2 bundler. `extra/upx.js` + UPX binaries are dead. `Cargo.lock.backup` is a leftover. |
+| Build | `nsis/installer.nsi` is a v1-era template, unverified against the v2 bundler. `extra/upx.js` + UPX binaries are dead. |
 | Docs | `CROSSOVER-BUG-REPORT.md` referenced in `game.ts` does not exist. README links a different GitHub repo than `origin`. |
-| Security | `fs:scope` `**` for both window kinds (§8). |
+| Security | `fs:scope` `**` for both window kinds (§8), unchanged. A CSP is now set (`app.security.csp` + `devCsp`, `dangerousDisableAssetCspModification: ["style-src"]`) and capabilities are trimmed to the permissions in use. |

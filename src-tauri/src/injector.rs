@@ -390,13 +390,15 @@ fn stage_vorbis_proxy(game_dir: &Path) -> Result<()> {
 // non-debug launch so a left-over proxy can't double-inject alongside the
 // external injector (which would crash the game on start).
 #[cfg(not(target_os = "windows"))]
-fn restore_vorbis_proxy(game_dir: &Path) {
+pub(crate) fn restore_vorbis_proxy(game_dir: &Path) {
     let real = game_dir.join(VORBIS_REAL);
     let backup = game_dir.join(VORBIS_BACKUP);
     if backup.is_file() {
-        let _ = std::fs::remove_file(&real);
-        if std::fs::rename(&backup, &real).is_ok() {
-            info!("[run_samp] restored genuine vorbisFile.dll (debug off)");
+        // No remove_file first: rename atomically replaces `real` on Unix, so a
+        // failed rename leaves the proxy in place instead of no DLL at all.
+        match std::fs::rename(&backup, &real) {
+            Ok(()) => info!("[run_samp] restored genuine vorbisFile.dll (debug off)"),
+            Err(e) => log::warn!("[run_samp] failed to restore vorbisFile.dll: {}", e),
         }
     }
 }
@@ -1029,11 +1031,16 @@ pub async fn run_samp(
     }
 }
 
+/// Polls at INJECTION_RETRY_DELAY_MS, so ~30 s for the game to load vorbisFile.dll.
+#[cfg(target_os = "windows")]
+const VORBIS_WAIT_MAX_TRIES: u32 = 60;
+
 #[cfg(target_os = "windows")]
 pub fn inject_dll(child: u32, dll_path: &str, times: u32, waiting_for_vorbis: bool) -> Result<()> {
     use winapi::{
         shared::minwindef::{FALSE, HMODULE},
         um::{
+            handleapi::CloseHandle,
             processthreadsapi::OpenProcess,
             psapi::{EnumProcessModulesEx, GetModuleFileNameExA},
             winnt::PROCESS_ALL_ACCESS,
@@ -1043,49 +1050,63 @@ pub fn inject_dll(child: u32, dll_path: &str, times: u32, waiting_for_vorbis: bo
     match OwnedProcess::from_pid(child) {
         Ok(p) => {
             if waiting_for_vorbis {
-                unsafe {
-                    let handle = OpenProcess(PROCESS_ALL_ACCESS, FALSE, child);
-                    let mut module_handles: [HMODULE; PROCESS_MODULE_BUFFER_SIZE] =
-                        [0 as *mut _; PROCESS_MODULE_BUFFER_SIZE];
-                    let mut found = 0;
+                let mut tries = 0;
+                loop {
+                    // SAFETY: plain Win32 calls on the child's pid; the handle is null-checked and closed before leaving the block.
+                    let found_vorbis = unsafe {
+                        let handle = OpenProcess(PROCESS_ALL_ACCESS, FALSE, child);
+                        if handle.is_null() {
+                            return Err(LauncherError::Injection(
+                                "Game exited before vorbisFile.dll loaded".to_string(),
+                            ));
+                        }
+                        let mut module_handles: [HMODULE; PROCESS_MODULE_BUFFER_SIZE] =
+                            [0 as *mut _; PROCESS_MODULE_BUFFER_SIZE];
+                        let mut found = 0;
 
-                    EnumProcessModulesEx(
-                        handle,
-                        module_handles.as_mut_ptr(),
-                        module_handles.len() as _,
-                        &mut found,
-                        0x03,
-                    );
-
-                    let mut bytes = [0i8; PROCESS_MODULE_BUFFER_SIZE];
-
-                    if found == 0 {
-                        let delay = std::time::Duration::from_millis(INJECTION_RETRY_DELAY_MS);
-                        std::thread::sleep(delay);
-                        return inject_dll(child, dll_path, times, true);
-                    }
-
-                    let mut found_vorbis = false;
-                    for i in 0..(found / 4) {
-                        if GetModuleFileNameExA(
+                        EnumProcessModulesEx(
                             handle,
-                            module_handles[i as usize],
-                            bytes.as_mut_ptr(),
-                            PROCESS_MODULE_BUFFER_SIZE as u32,
-                        ) != 0
-                        {
-                            let string = std::ffi::CStr::from_ptr(bytes.as_ptr());
-                            if string.to_string_lossy().to_string().contains("vorbis") {
-                                found_vorbis = true;
+                            module_handles.as_mut_ptr(),
+                            std::mem::size_of_val(&module_handles) as _,
+                            &mut found,
+                            0x03,
+                        );
+
+                        let mut bytes = [0i8; PROCESS_MODULE_BUFFER_SIZE];
+                        // `found` is in bytes and may exceed the buffer when there are more modules.
+                        let count = (found as usize / std::mem::size_of::<HMODULE>())
+                            .min(module_handles.len());
+
+                        let mut found_vorbis = false;
+                        for module in &module_handles[..count] {
+                            if GetModuleFileNameExA(
+                                handle,
+                                *module,
+                                bytes.as_mut_ptr(),
+                                PROCESS_MODULE_BUFFER_SIZE as u32,
+                            ) != 0
+                            {
+                                let string = std::ffi::CStr::from_ptr(bytes.as_ptr());
+                                if string.to_string_lossy().contains("vorbis") {
+                                    found_vorbis = true;
+                                    break;
+                                }
                             }
                         }
-                    }
+                        CloseHandle(handle);
+                        found_vorbis
+                    };
 
-                    if !found_vorbis {
-                        let delay = std::time::Duration::from_millis(INJECTION_RETRY_DELAY_MS);
-                        std::thread::sleep(delay);
-                        return inject_dll(child, dll_path, times, true);
+                    if found_vorbis {
+                        break;
                     }
+                    tries += 1;
+                    if tries >= VORBIS_WAIT_MAX_TRIES {
+                        return Err(LauncherError::Injection(
+                            "Game exited or vorbisFile.dll never loaded".to_string(),
+                        ));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(INJECTION_RETRY_DELAY_MS));
                 }
             }
 

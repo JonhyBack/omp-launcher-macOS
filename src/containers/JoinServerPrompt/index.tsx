@@ -29,6 +29,7 @@ import { useSettings } from "../../states/settings";
 import { useTheme } from "../../states/theme";
 import { startGame } from "../../utils/game";
 import { sc } from "../../utils/sizeScaler";
+import { validateWebUrl } from "../../utils/validation";
 import { SAMPDLLVersions } from "../../utils/types";
 import * as fs from "@tauri-apps/plugin-fs";
 import * as shell from "@tauri-apps/plugin-shell";
@@ -54,7 +55,10 @@ const extractWebsite = (
   for (const c of candidates) {
     if (!c) continue;
     const m = c.match(/https?:\/\/\S+/i);
-    if (m) return m[0].replace(/[\s|,;]+$/, "");
+    if (m) {
+      const url = m[0].replace(/[\s|,;]+$/, "");
+      if (validateWebUrl(url)) return url;
+    }
   }
   return "";
 };
@@ -168,7 +172,8 @@ const JoinServerPrompt = () => {
     return "";
   }, [server]);
 
-  const discordUrl = server?.omp?.discordInvite || "";
+  const discordInvite = server?.omp?.discordInvite || "";
+  const discordUrl = validateWebUrl(discordInvite) ? discordInvite : "";
   const websiteUrl = useMemo(
     () => (server ? extractWebsite(server.rules || {}, server.hostname) : ""),
     [server]

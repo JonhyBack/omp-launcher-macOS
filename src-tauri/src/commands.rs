@@ -394,14 +394,7 @@ pub async fn uninstall_macos_samp_files(
 
     // If debug mode left the vorbisFile.dll proxy in place, restore the genuine
     // DLL so the folder is fully reverted.
-    let real = game_dir.join("vorbisFile.dll");
-    let backup = game_dir.join("vorbisFile_o.dll");
-    if backup.is_file() {
-        let _ = std::fs::remove_file(&real);
-        if std::fs::rename(&backup, &real).is_ok() {
-            info!("[uninstall] restored genuine vorbisFile.dll");
-        }
-    }
+    injector::restore_vorbis_proxy(&game_dir);
 
     // Revert the SA-MP client registry key the launcher added before launch.
     // Best effort: a missing CrossOver / bottle must not fail the uninstall.
@@ -509,8 +502,16 @@ fn revert_samp_registry(game_dir: &Path) {
 pub fn open_in_finder(path: String) -> std::result::Result<(), String> {
     use std::path::PathBuf;
 
-    if !PathBuf::from(&path).exists() {
+    let p = PathBuf::from(&path);
+    if !p.exists() {
         return Err(format!("path_not_found: {}", path));
+    }
+    // `open` launches bundles and scripts; only plain folders may be revealed.
+    let is_app = p
+        .extension()
+        .map_or(false, |e| e.eq_ignore_ascii_case("app"));
+    if !p.is_dir() || is_app {
+        return Err(format!("not_a_directory: {}", path));
     }
     std::process::Command::new("open")
         .arg(&path)

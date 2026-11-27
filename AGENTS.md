@@ -14,10 +14,10 @@ Read `ARCHITECTURE.md` before non-trivial work. Subtree guides: `src-tauri/AGENT
 
 | Task | Command |
 |---|---|
-| Dev run | `yarn tauri dev` (Vite on :8050) |
+| Dev run | `yarn tauri dev` (= `yarn start`; Vite on localhost:8050, `devCsp`; needs a real `yarn` on PATH) |
 | Frontend type-check | `node_modules/.bin/tsc --noEmit -p .` |
 | Backend type-check | `cargo check --manifest-path src-tauri/Cargo.toml` |
-| Rust tests (6, in `injector.rs`) | `cargo test --manifest-path src-tauri/Cargo.toml` |
+| Rust tests (14, in `injector.rs`, `commands.rs`, `query.rs`, `samp.rs`) | `cargo test --manifest-path src-tauri/Cargo.toml` |
 | Debug build, no bundle | `yarn tauri build --debug --no-bundle` → `src-tauri/target/debug/omp-launcher` |
 | macOS .pkg (what CI runs) | `yarn pkg` → `dist/omp-launcher_<version>_aarch64.pkg` |
 | Runtime log | `~/Library/Application Support/mp.open.launcher/omp-launcher.log` |
@@ -33,7 +33,8 @@ No frontend test suite. `tsc` + `cargo check` are the gate; for behaviour, run t
    33 files are not Prettier-clean (partly inherited) — leave them unless you own the change.
 3. **Plugin permissions.** Any new frontend plugin call (`@tauri-apps/plugin-*`) needs its permission in
    `src-tauri/capabilities/default.json`, or it fails at runtime only. Never widen `fs:scope` or add
-   shell execute permissions without saying so explicitly.
+   shell execute permissions without saying so explicitly. A new external host for fetch/axios needs a
+   CSP update in `tauri.conf.json` (`csp` **and** `devCsp`).
 4. **CrossOver path:** always `constants::crossover_dir()` (it may be in `/Applications` or `~/Applications`).
 5. **Version** lives in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` — change all
    three together. Tags: `v<upstream>-arm.N` / `v<upstream>-arm-beta.N`.

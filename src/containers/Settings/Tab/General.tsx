@@ -29,6 +29,7 @@ import {
   fetchUpdateInfo,
   getSampVersionFromName,
   getSampVersionName,
+  isNewer,
 } from "../../../utils/helpers";
 import {
   buildSampVersionDropdownItems,
@@ -66,24 +67,6 @@ type RecheckPhase = "idle" | "checking" | "result";
 // Toned-down solid action colours (the neon #3FB950 / #E5534B read too bright).
 const ACTION_GREEN = "#3C9A54";
 const ACTION_RED = "#C24B43";
-
-const parseArmVersion = (v: string): number[] | null => {
-  // beta < arm < plain stable, so a beta tag never out-ranks the matching stable arm tag
-  const m = v.match(/^v?(\d+)\.(\d+)\.(\d+)(?:-arm(-beta)?\.(\d+))?$/);
-  if (!m) return null;
-  const channel = m[5] === undefined ? 2 : m[4] ? 0 : 1;
-  return [+m[1], +m[2], +m[3], channel, m[5] ? +m[5] : 0];
-};
-const isNewer = (remote: string, local: string): boolean => {
-  const r = parseArmVersion(remote);
-  const l = parseArmVersion(local);
-  if (!r || !l) return false;
-  for (let i = 0; i < r.length; i++) {
-    if (r[i] > l[i]) return true;
-    if (r[i] < l[i]) return false;
-  }
-  return false;
-};
 
 const BetaInfoButton = ({ theme }: { theme: ThemeColors }) => {
   const [visible, setVisible] = useState(false);

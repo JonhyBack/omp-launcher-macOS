@@ -58,6 +58,8 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
   const [currentTask, setCurrentTask] = useState("Getting ready to launch...");
   const downloadedSize = useRef(0);
   const abortController = useRef<AbortController | null>(null);
+  const sampDownloadAttempts = useRef(0);
+  const ompDownloadAttempts = useRef(0);
 
   useEffect(() => {
     i18n.changeLanguage(language);
@@ -117,6 +119,10 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
       const archive = await path.join(sampPath, "samp_clients.7z");
 
       try {
+        if (sampDownloadAttempts.current >= 2) {
+          throw new Error("SAMP files still invalid after re-download");
+        }
+        sampDownloadAttempts.current++;
         setLoadingStage(LoadingStage.DOWNLOADING_SAMP);
         setCurrentTask("Downloading SAMP files...");
         resetDownloadState();
@@ -329,6 +335,12 @@ const LoadingScreen = ({ onEnd }: LoadingScreenProps) => {
           }
         }
 
+        if (ompDownloadAttempts.current >= 2) {
+          Log.error("OMP plugin checksum still mismatches after re-download");
+          await fs.remove(ompFile).catch(() => {});
+          return true;
+        }
+        ompDownloadAttempts.current++;
         Log.info("Downloading OMP plugin...");
         await downloadOmpFile(ompFile, updateInfo.ompPluginDownload);
         return false; // Indicates we downloaded, need to continue processing

@@ -107,21 +107,63 @@ ships here does the "Update available" badge appear.
 
 ## Building from source
 
-Requirements:
-[Rust nightly](https://rust-lang.github.io/rustup/concepts/channels.html),
-[Node.js](https://nodejs.org) (not v20.6), Xcode command-line tools.
+Requirements: Apple Silicon Mac, Xcode command-line tools (`xcode-select --install`), Rust >= 1.90
+(CI pins `nightly-2026-08-08`; install the `aarch64-apple-darwin` target), Node.js 22 (what CI uses), and
+Yarn 1 (`corepack enable`).
 
 ```bash
 git clone https://github.com/Mac-Andreas/omp-launcher-macOS
 cd omp-launcher-macOS
+corepack enable
 yarn
-./scripts/build-macos.sh
+yarn pkg
 ```
 
-`build-macos.sh` compiles, ad-hoc signs, and writes
-`omp-launcher_<version>_aarch64.pkg` to the repo root.
+`yarn pkg` (what CI runs) builds for `aarch64-apple-darwin`, ad-hoc signs the app, and writes
+`dist/omp-launcher_<version>_aarch64.pkg`.
 
-Development: `yarn start`.
+---
+
+## Development
+
+**What you need.** To only work on the UI (server browser, settings), the requirements above are enough.
+To actually launch a game from a dev build you also need CrossOver (in `/Applications` or
+`~/Applications`), a bottle with GTA: San Andreas 1.0, and Rosetta 2 — see [What you need](#what-you-need).
+
+1. Install dependencies: `corepack enable && yarn`. (`npx -y yarn@1.22.22` also installs, but
+   `yarn tauri dev` runs `yarn dev` internally, so a real `yarn` must be on `PATH`.)
+2. Run `yarn tauri dev` (same as `yarn start`). It starts the Vite dev server on
+   `http://localhost:8050` (localhost only, fixed port) with hot reload for `src/`, and rebuilds and
+   restarts the Rust backend when `src-tauri/` changes. The first Rust build is slow.
+3. Logs: `~/Library/Application Support/mp.open.launcher/omp-launcher.log`.
+4. Devtools: in `yarn tauri dev` the context menu is not suppressed, so right-click -> Inspect Element works.
+   `yarn dev` passes `--ompdebug`, which enables verbose frontend `Log.debug` output and performance
+   logging; release/debug *builds* never set it, and they block the context menu.
+
+Before a PR:
+
+```bash
+node_modules/.bin/tsc --noEmit -p .
+cargo check --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml    # 14 tests
+```
+
+Debug build without a bundle: `yarn tauri build --debug --no-bundle` ->
+`src-tauri/target/debug/omp-launcher`. Windows-only code (`#[cfg(windows)]`) cannot be compiled on a Mac;
+only CI (`.github/workflows/build.yml`) checks it.
+
+**Content Security Policy.** Dev mode uses `app.security.devCsp` from `src-tauri/tauri.conf.json`;
+builds use `csp`. A CSP problem can therefore show up only in a build — test with the debug build or
+`yarn pkg`. A new external host for fetch/XHR must be added to `connect-src` in both `csp` and
+`devCsp`; https images already work.
+
+**Troubleshooting**
+
+- `Port 8050 is already in use`: the dev port is fixed (`strictPort`); stop the other process.
+- Starting the app does nothing while another launcher is running: a second instance only focuses the
+  existing window (single-instance plugin, macOS). Quit the installed launcher first.
+- Game does not start from a dev build: check the log above; CrossOver, the bottle and Rosetta are
+  required.
 
 ---
 

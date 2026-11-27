@@ -1,17 +1,19 @@
 #[cfg(target_os = "windows")]
-use crate::{constants::*, helpers};
-#[cfg(target_os = "windows")]
+use crate::constants::*;
+#[cfg(any(target_os = "windows", test))]
+use crate::helpers;
+#[cfg(any(target_os = "windows", test))]
 use byteorder::{LittleEndian, ReadBytesExt};
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 use serde::{Deserialize, Serialize};
 #[cfg(target_os = "windows")]
 use std::fs::File;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 use std::io::{Cursor, Read};
 #[cfg(target_os = "windows")]
 use std::path::Path;
 #[cfg(target_os = "windows")]
-use dirs::document_dir;
+use dirs_next::document_dir;
 #[cfg(target_os = "windows")]
 use winreg::enums::*;
 #[cfg(target_os = "windows")]
@@ -84,7 +86,7 @@ pub fn set_model_cache_folder(_folder: String) -> Result<String, String> {
 }
 
 // Only constructed by the Windows SA-MP registry/favourites reader.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 #[derive(Serialize, Deserialize)]
 pub struct SAMPServerInfo {
     pub ip: String,
@@ -94,7 +96,7 @@ pub struct SAMPServerInfo {
     pub rcon: String,
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 #[derive(Serialize, Deserialize)]
 pub struct SAMPUserData {
     pub file_id: String,
@@ -227,95 +229,177 @@ pub fn get_samp_favorite_list() -> String {
         if file.read_to_end(&mut buffer).is_err() {
             return serde_json::to_string(&samp_user_data).unwrap_or_default();
         }
-        let mut r = Cursor::new(buffer.clone());
-
-        // Read file header - it's usually "SAMP"
-        let mut file_id = [0; 4];
-        if r.read_exact(&mut file_id).is_err() {
-            return serde_json::to_string(&samp_user_data).unwrap_or_default();
-        }
-        samp_user_data.file_id = String::from_utf8_lossy(&file_id).to_string();
-
-        samp_user_data.file_version = match r.read_u32::<LittleEndian>() {
-            Ok(version) => version,
-            Err(_) => return serde_json::to_string(&samp_user_data).unwrap_or_default(),
-        };
-        samp_user_data.server_count = match r.read_u32::<LittleEndian>() {
-            Ok(count) => count,
-            Err(_) => return serde_json::to_string(&samp_user_data).unwrap_or_default(),
-        };
-
-        for _ in 0..samp_user_data.server_count {
-            let mut server_info = SAMPServerInfo {
-                ip: "".to_string(),
-                port: 0,
-                name: "".to_string(),
-                password: "".to_string(),
-                rcon: "".to_string(),
-            };
-
-            let ip_len = match r.read_u32::<LittleEndian>() {
-                Ok(len) => len,
-                Err(_) => break,
-            };
-            let pos = r.position() as usize;
-            if pos + ip_len as usize > buffer.len() {
-                break;
-            }
-            let server_ip = buffer[pos..pos + ip_len as usize].to_vec();
-            server_info.ip = helpers::decode_buffer(server_ip).0;
-            r.set_position((pos + ip_len as usize) as u64);
-
-            server_info.port = match r.read_u32::<LittleEndian>() {
-                Ok(port) => port,
-                Err(_) => break,
-            };
-
-            let name_len = match r.read_u32::<LittleEndian>() {
-                Ok(len) => len,
-                Err(_) => break,
-            };
-            let pos = r.position() as usize;
-            if pos + name_len as usize > buffer.len() {
-                break;
-            }
-            let server_name = buffer[pos..pos + name_len as usize].to_vec();
-            server_info.name = helpers::decode_buffer(server_name).0;
-            r.set_position((pos + name_len as usize) as u64);
-
-            let password_len = match r.read_u32::<LittleEndian>() {
-                Ok(len) => len,
-                Err(_) => break,
-            };
-            if password_len != 0 {
-                let pos = r.position() as usize;
-                if pos + password_len as usize > buffer.len() {
-                    break;
-                }
-                let server_password = buffer[pos..pos + password_len as usize].to_vec();
-                server_info.password = helpers::decode_buffer(server_password).0;
-                r.set_position((pos + password_len as usize) as u64);
-            }
-
-            let rcon_len = match r.read_u32::<LittleEndian>() {
-                Ok(len) => len,
-                Err(_) => break,
-            };
-            if rcon_len != 0 {
-                let pos = r.position() as usize;
-                if pos + rcon_len as usize > buffer.len() {
-                    break;
-                }
-                let server_rcon = buffer[pos..pos + rcon_len as usize].to_vec();
-                server_info.rcon = helpers::decode_buffer(server_rcon).0;
-                r.set_position((pos + rcon_len as usize) as u64);
-            }
-
-            // Debug output removed for cleaner logging
-
-            samp_user_data.favorite_servers.push(server_info);
-        }
+        parse_userdata(&buffer, &mut samp_user_data);
     }
 
     serde_json::to_string(&samp_user_data).unwrap_or_default()
+}
+
+/// Parses USERDATA.DAT (untrusted file) into `data`; stops at the first malformed entry,
+/// leaving whatever was read so far.
+#[cfg(any(target_os = "windows", test))]
+fn parse_userdata(buffer: &[u8], data: &mut SAMPUserData) {
+    let mut r = Cursor::new(buffer);
+
+    // Read file header - it's usually "SAMP"
+    let mut file_id = [0; 4];
+    if r.read_exact(&mut file_id).is_err() {
+        return;
+    }
+    data.file_id = String::from_utf8_lossy(&file_id).to_string();
+
+    data.file_version = match r.read_u32::<LittleEndian>() {
+        Ok(version) => version,
+        Err(_) => return,
+    };
+    data.server_count = match r.read_u32::<LittleEndian>() {
+        Ok(count) => count,
+        Err(_) => return,
+    };
+
+    for _ in 0..data.server_count {
+        let mut server_info = SAMPServerInfo {
+            ip: "".to_string(),
+            port: 0,
+            name: "".to_string(),
+            password: "".to_string(),
+            rcon: "".to_string(),
+        };
+
+        let ip_len = match r.read_u32::<LittleEndian>() {
+            Ok(len) => len,
+            Err(_) => break,
+        };
+        let pos = r.position() as usize;
+        let Some(end) = pos.checked_add(ip_len as usize).filter(|e| *e <= buffer.len()) else {
+            break;
+        };
+        let server_ip = buffer[pos..end].to_vec();
+        server_info.ip = helpers::decode_buffer(server_ip).0;
+        r.set_position(end as u64);
+
+        server_info.port = match r.read_u32::<LittleEndian>() {
+            Ok(port) => port,
+            Err(_) => break,
+        };
+
+        let name_len = match r.read_u32::<LittleEndian>() {
+            Ok(len) => len,
+            Err(_) => break,
+        };
+        let pos = r.position() as usize;
+        let Some(end) = pos.checked_add(name_len as usize).filter(|e| *e <= buffer.len()) else {
+            break;
+        };
+        let server_name = buffer[pos..end].to_vec();
+        server_info.name = helpers::decode_buffer(server_name).0;
+        r.set_position(end as u64);
+
+        let password_len = match r.read_u32::<LittleEndian>() {
+            Ok(len) => len,
+            Err(_) => break,
+        };
+        if password_len != 0 {
+            let pos = r.position() as usize;
+            let Some(end) = pos.checked_add(password_len as usize).filter(|e| *e <= buffer.len()) else {
+                break;
+            };
+            let server_password = buffer[pos..end].to_vec();
+            server_info.password = helpers::decode_buffer(server_password).0;
+            r.set_position(end as u64);
+        }
+
+        let rcon_len = match r.read_u32::<LittleEndian>() {
+            Ok(len) => len,
+            Err(_) => break,
+        };
+        if rcon_len != 0 {
+            let pos = r.position() as usize;
+            let Some(end) = pos.checked_add(rcon_len as usize).filter(|e| *e <= buffer.len()) else {
+                break;
+            };
+            let server_rcon = buffer[pos..end].to_vec();
+            server_info.rcon = helpers::decode_buffer(server_rcon).0;
+            r.set_position(end as u64);
+        }
+
+        // Debug output removed for cleaner logging
+
+        data.favorite_servers.push(server_info);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_userdata, SAMPUserData};
+
+    fn empty() -> SAMPUserData {
+        SAMPUserData {
+            file_id: "none".to_string(),
+            file_version: 0,
+            server_count: 0,
+            favorite_servers: Vec::new(),
+        }
+    }
+
+    fn lp32(v: &mut Vec<u8>, s: &[u8]) {
+        v.extend((s.len() as u32).to_le_bytes());
+        v.extend_from_slice(s);
+    }
+
+    fn one_server() -> Vec<u8> {
+        let mut v = b"SAMP".to_vec();
+        v.extend(1u32.to_le_bytes());
+        v.extend(1u32.to_le_bytes());
+        lp32(&mut v, b"127.0.0.1");
+        v.extend(7777u32.to_le_bytes());
+        lp32(&mut v, b"Test");
+        lp32(&mut v, b"pw");
+        lp32(&mut v, b"");
+        v
+    }
+
+    #[test]
+    fn parse_userdata_reads_valid_entry() {
+        let mut d = empty();
+        parse_userdata(&one_server(), &mut d);
+        assert_eq!(d.file_id, "SAMP");
+        assert_eq!(d.server_count, 1);
+        let s = &d.favorite_servers[0];
+        assert_eq!((s.ip.as_str(), s.port, s.name.as_str()), ("127.0.0.1", 7777, "Test"));
+        assert_eq!((s.password.as_str(), s.rcon.as_str()), ("pw", ""));
+    }
+
+    #[test]
+    fn parse_userdata_stops_on_truncation() {
+        let buf = one_server();
+        for cut in 0..buf.len() {
+            let mut d = empty();
+            parse_userdata(&buf[..cut], &mut d);
+            assert!(d.favorite_servers.is_empty(), "entry accepted at cut {cut}");
+        }
+    }
+
+    #[test]
+    fn parse_userdata_huge_lengths_do_not_panic() {
+        let header = &one_server()[..12];
+        // Length fields in order: ip, name, password, rcon; each set to u32::MAX in turn.
+        for field in 0..4 {
+            let mut v = header.to_vec();
+            for i in 0..4 {
+                if i == field {
+                    v.extend(u32::MAX.to_le_bytes());
+                    v.extend_from_slice(b"xxxx");
+                    break;
+                }
+                lp32(&mut v, b"a");
+                if i == 0 {
+                    v.extend(7777u32.to_le_bytes());
+                }
+            }
+            let mut d = empty();
+            parse_userdata(&v, &mut d);
+            assert!(d.favorite_servers.is_empty(), "field {field}");
+        }
+    }
 }
