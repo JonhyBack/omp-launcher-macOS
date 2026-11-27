@@ -17,7 +17,7 @@ Read `ARCHITECTURE.md` before non-trivial work. Subtree guides: `src-tauri/AGENT
 | Dev run | `yarn tauri dev` (= `yarn start`; Vite on localhost:8050, `devCsp`; needs a real `yarn` on PATH) |
 | Frontend type-check | `node_modules/.bin/tsc --noEmit -p .` |
 | Backend type-check | `cargo check --manifest-path src-tauri/Cargo.toml` |
-| Rust tests (14, in `injector.rs`, `commands.rs`, `query.rs`, `samp.rs`) | `cargo test --manifest-path src-tauri/Cargo.toml` |
+| Rust tests (18, in `injector.rs`, `commands.rs`, `query.rs`, `samp.rs`) | `cargo test --manifest-path src-tauri/Cargo.toml` |
 | Debug build, no bundle | `yarn tauri build --debug --no-bundle` → `src-tauri/target/debug/omp-launcher` |
 | macOS .pkg (what CI runs) | `yarn pkg` → `dist/omp-launcher_<version>_aarch64.pkg` |
 | Runtime log | `~/Library/Application Support/mp.open.launcher/omp-launcher.log` |
@@ -41,6 +41,22 @@ No frontend test suite. `tsc` + `cargo check` are the gate; for behaviour, run t
 6. **Untrusted input:** server names/rules/extra info and downloaded files are untrusted. Never render
    server strings as HTML (the webview has filesystem-wide `fs` scope).
 7. Don't commit, push, tag, or open PRs unless asked.
+
+## Workflow without Claude hooks
+
+Claude Code enforces these by hook; any other agent does them by hand.
+
+- Before finishing: `node_modules/.bin/tsc --noEmit -p .` if `src/` changed, `cargo check --manifest-path
+  src-tauri/Cargo.toml` if `src-tauri/` changed. No new errors; cargo has a baseline of 18 warnings.
+- Prettier (`npx prettier --write <file>`) only on `src/**/*.ts(x)` files whose committed version was already
+  clean: `git show HEAD:<file> | npx prettier --check --stdin-filepath <file>`.
+- After any `cfg(windows)`, FFI (`audio.rs`, objc, COM) or capabilities change, self-review against
+  `src-tauri/AGENTS.md` and state that it is unverifiable locally.
+
+## Runbooks (plain Markdown, follow manually)
+
+- `.claude/skills/upstream-sync/SKILL.md`: merge upstream Tauri v1 into this v2 fork, translating APIs, then verify.
+- `.claude/skills/release-macos/SKILL.md`: bump the three version files, build the pkg, tag `v<upstream>-arm[-beta].N`.
 
 ## Tauri v1 → v2 (upstream merges arrive in v1 form)
 

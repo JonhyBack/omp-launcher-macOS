@@ -513,6 +513,11 @@ fn first_external_output(exclude: AudioObjectID) -> Option<(AudioObjectID, Strin
     None
 }
 
+/// True if our aggregate device currently exists.
+pub fn our_aggregate_exists() -> bool {
+    find_our_aggregate().is_some()
+}
+
 /// Find an existing aggregate device of ours by UID (to reuse or clean up).
 fn find_our_aggregate() -> Option<AudioObjectID> {
     for dev in all_devices() {
@@ -622,6 +627,27 @@ pub struct AppliedRoute {
     pub created_aggregate: bool,
 }
 
+/// Destroy a leftover aggregate of ours (launcher quit/crashed mid-game). If it
+/// is still the default output, move back to the built-in output first, so it
+/// is never treated as the "previous" device. No-op when none exists.
+pub fn cleanup_stale_aggregate() {
+    let Some(agg) = find_our_aggregate() else { return };
+    if default_output_device() == Some(agg) {
+        warn!("[audio_fix] default output is a stale '{}'; cleaning up", OUR_AGGREGATE_NAME);
+        if let Some(builtin) = all_devices()
+            .into_iter()
+            .find(|d| *d != agg && has_output_streams(*d) && transport_kind(*d).0)
+        {
+            if let Err(e) = set_default_output(builtin) {
+                warn!("[audio_fix] switch back to built-in output failed: {}", e);
+            }
+        }
+    }
+    // SAFETY: plain AudioObjectID by value; find_our_aggregate matched our UID.
+    let status = unsafe { AudioHardwareDestroyAggregateDevice(agg) };
+    info!("[audio_fix] destroyed stale aggregate (status {})", status);
+}
+
 /// Apply the audio route fix before launch. Strategy:
 ///   1. If the current default is NOT the built-in speakers, do nothing — we're
 ///      already on a safe device.
@@ -629,25 +655,8 @@ pub struct AppliedRoute {
 ///   3. Else create our aggregate over the built-in speakers and switch to it.
 /// Returns what we did so the caller can restore on quit.
 pub fn apply_audio_route_fix() -> Result<AppliedRoute, String> {
-    let mut current = default_output_device().ok_or("no default output device")?;
-
-    // A crash mid-game leaves our aggregate as default; never treat it as the
-    // "previous" device. Move back to the built-in output and drop the aggregate.
-    if device_uid(current).as_deref() == Some(OUR_AGGREGATE_UID) {
-        warn!("[audio_fix] default output is a stale '{}'; cleaning up", OUR_AGGREGATE_NAME);
-        if let Some(builtin) = all_devices()
-            .into_iter()
-            .find(|d| *d != current && has_output_streams(*d) && transport_kind(*d).0)
-        {
-            if let Err(e) = set_default_output(builtin) {
-                warn!("[audio_fix] switch back to built-in output failed: {}", e);
-            }
-        }
-        // SAFETY: plain AudioObjectID by value; UID check above guarantees it is our aggregate.
-        let status = unsafe { AudioHardwareDestroyAggregateDevice(current) };
-        info!("[audio_fix] destroyed stale aggregate (status {})", status);
-        current = default_output_device().ok_or("no default output device")?;
-    }
+    cleanup_stale_aggregate();
+    let current = default_output_device().ok_or("no default output device")?;
 
     let (built_in, _bt) = transport_kind(current);
     let previous_uid = device_uid(current);

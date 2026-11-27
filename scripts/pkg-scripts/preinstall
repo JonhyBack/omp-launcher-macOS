@@ -1,3 +1,10 @@
 #!/bin/sh
-pkill -x "Open Multiplayer" 2>/dev/null || true
+# Quit the running launcher, but not the detached audio-restore helper
+# (same binary, arg --restore-audio-after-game); pkill -x can't tell them apart.
+for pid in $(pgrep -x omp-launcher 2>/dev/null) $(pgrep -x "Open Multiplayer" 2>/dev/null); do
+  case "$(ps -o args= -p "$pid" 2>/dev/null)" in
+    *--restore-audio-after-game*) ;;
+    *) kill "$pid" 2>/dev/null ;;
+  esac
+done
 exit 0

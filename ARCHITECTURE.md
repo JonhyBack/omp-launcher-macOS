@@ -75,7 +75,7 @@ flowchart LR
 
 ### 3.1 Startup
 
-1. `main()` (`#[tokio::main]`): Windows deeplink `prepare` → file logging → Windows console handling.
+1. `main()` (`#[tokio::main]`): macOS `--restore-audio-after-game` helper mode (§3.6) first, before CLI parsing and single-instance; then Windows deeplink `prepare` → file logging → Windows console handling.
 2. `handle_cli_args`: if host/port/name/game path are all given, launch the game directly and `exit(0)`
    (no window). An `omp://`/`samp://` argv is stashed in `URI_SCHEME_VALUE`.
 3. Windows: WebView2 pre-flight (`wry::webview_version`) — v2 panics in setup instead of returning `Err`.
@@ -166,6 +166,13 @@ and rules text encoding is detected once per packet (`helpers::detect_encoding` 
   built-in speakers crashes CoreAudio (game exit code 3). `apply_audio_route_fix` switches output to an
   external device or a private aggregate device; `restore_audio_route` undoes it after the game exits. If a crash left our aggregate as the default
   output, `apply_audio_route_fix` first switches back to the built-in output and destroys the stale aggregate.
+  `audio::cleanup_stale_aggregate()` also runs on a background thread at launcher startup if the game is not
+  running. On `RunEvent::Exit`, if our aggregate exists, the launcher spawns itself as a detached helper
+  (`--restore-audio-after-game`, own process group; handled at the top of `main()` before CLI parsing and
+  single-instance). The helper waits ≤60 s for `gta_sa.exe` to appear, then while it runs (24 h cap: exits
+  without cleanup); bails without cleanup if another launcher instance (same process name, `omp-launcher`, not exe path: sysinfo
+  reports a relative argv[0] as `exe()` on macOS; excluding its own pid, its parent and other helpers) is running; otherwise cleans up. Never cleaned up directly on exit: Cmd+Q while the game
+  boots would pull its route.
 - **Traffic lights (`commands.rs`, objc):** the overlay title bar breaks if `decorations` toggle at runtime,
   so buttons are hidden/shown and offset 7 pt via `standardWindowButton:`; positions re-derived after relayout.
 - **Focusing the game:** `NSRunningApplication` + `yieldActivationToApplication:` (macOS 14+).
@@ -292,7 +299,7 @@ All are 32-bit PE files embedded via `include_bytes!` in `injector.rs`. Changing
 | Flow | Command | Output |
 |---|---|---|
 | Dev | `yarn tauri dev` (`yarn start`; Vite :8050, localhost only; `devCsp`) | |
-| macOS pkg (CI) | `yarn pkg` = `tauri build --target aarch64-apple-darwin` + `scripts/copy-pkg.mjs` (`pkgbuild`) | `dist/omp-launcher_<ver>_aarch64.pkg` |
+| macOS pkg (CI) | `yarn pkg` = `tauri build --target aarch64-apple-darwin` + `scripts/copy-pkg.mjs` (`pkgbuild`) | `dist/omp-launcher_<ver>_aarch64.pkg`; non-relocatable (`BundleIsRelocatable=false`, always installs to /Applications); preinstall quits running `omp-launcher` processes except the audio-restore helper |
 | macOS pkg (local, legacy) | `scripts/build-macos.sh` (productbuild, license, postinstall) | repo root `.pkg` — broken, see debt list; README uses `yarn pkg` |
 | Windows | `yarn release` (i686) + `yarn installer` (NSIS) | CI artifacts, optional SignPath |
 
@@ -318,7 +325,6 @@ Verified in code unless marked *(inferred)*.
 | Backend | `run_samp` blocks inside async (≈15 serial `cxstart` calls). |
 | Backend | `query.rs` error fallback literals have a stray `"` (invalid JSON; only on serialiser failure). |
 | Backend | macOS deeplinks not registered; overlay inert on macOS *(inferred from code paths)*. |
-| Backend | `commands.rs` `OpenProcess` needs `windows-sys` feature `Win32_System_Threading` (not listed). |
 | Build | `build-macos.sh` expects `Open Multiplayer.app` but the bundle is `omp-launcher.app`; `pkg-scripts/preinstall` kills `Open Multiplayer` (no such process). |
 | Build | `nsis/installer.nsi` is a v1-era template, unverified against the v2 bundler. `extra/upx.js` + UPX binaries are dead. |
 | Docs | `CROSSOVER-BUG-REPORT.md` referenced in `game.ts` does not exist. README links a different GitHub repo than `origin`. |

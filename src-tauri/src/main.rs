@@ -64,6 +64,37 @@ async fn get_uri_scheme_value() -> String {
 
 #[tokio::main]
 async fn main() {
+    // Detached helper spawned on exit (see run_tauri_app): must run before CLI
+    // parsing and the single-instance plugin. Logs nothing: the main log is per-run.
+    #[cfg(target_os = "macos")]
+    if env::args().nth(1).as_deref() == Some("--restore-audio-after-game") {
+        // A newer launcher owns the route once it is up; never touch its aggregate.
+        // Our parent is the exiting launcher that spawned us; it may linger briefly.
+        let parent = std::os::unix::process::parent_id();
+        let bail_if_launcher = || {
+            if other_launcher_running(parent) {
+                exit(0);
+            }
+        };
+        // Launcher may have quit while the game was still booting under Wine.
+        let boot = std::time::Instant::now();
+        while !commands::is_game_running() && boot.elapsed().as_secs() < 60 {
+            bail_if_launcher();
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        let start = std::time::Instant::now();
+        while commands::is_game_running() {
+            if start.elapsed().as_secs() >= 24 * 3600 {
+                exit(0); // still running: leave it to the next launcher start
+            }
+            bail_if_launcher();
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
+        bail_if_launcher();
+        audio::cleanup_stale_aggregate();
+        exit(0);
+    }
+
     // let mut f =
     //     std::fs::File::open("D:\\Projects\\open.mp\\Launcher-tauri\\omp-launcher\\omp-client.dll")
     //         .unwrap();
@@ -330,7 +361,19 @@ async fn run_tauri_app() -> Result<()> {
             query::query_server,
             ipc::send_message_to_game
         ])
-        .run(tauri_context());
+        .build(tauri_context())
+        .map(|app| {
+            app.run(|_handle, _event| {
+                // Never clean up here: Cmd+Q while the game is still booting would pull
+                // its route. Hand off to a helper that waits for the game to start and exit.
+                #[cfg(target_os = "macos")]
+                if let tauri::RunEvent::Exit = _event {
+                    if audio::our_aggregate_exists() {
+                        spawn_audio_restore_helper();
+                    }
+                }
+            })
+        });
 
     match builder_result {
         Ok(_) => Ok(()),
@@ -338,6 +381,49 @@ async fn run_tauri_app() -> Result<()> {
             "Tauri initialization failed: {}",
             e
         ))),
+    }
+}
+
+/// True if another launcher instance (same process name, not a restore helper) runs.
+#[cfg(target_os = "macos")]
+fn other_launcher_running(exclude_pid: u32) -> bool {
+    use sysinfo::{ProcessRefreshKind, System, UpdateKind};
+    // Match by name: sysinfo's exe() on macOS can be the relative argv[0], not a real path.
+    let Some(me) = env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+    else {
+        return false;
+    };
+    let my_pid = std::process::id();
+    let mut sys = System::new();
+    // Plain refresh_processes() does not load cmd, which we need to skip helpers.
+    sys.refresh_processes_specifics(ProcessRefreshKind::new().with_cmd(UpdateKind::OnlyIfNotSet));
+    sys.processes().values().any(|p| {
+        p.pid().as_u32() != my_pid
+            && p.pid().as_u32() != exclude_pid
+            && p.name() == me
+            && !p.cmd().iter().any(|a| a == "--restore-audio-after-game")
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn spawn_audio_restore_helper() {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let spawned = env::current_exe().and_then(|exe| {
+        Command::new(exe)
+            .arg("--restore-audio-after-game")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            // Own process group so it survives the launcher exiting.
+            .process_group(0)
+            .spawn()
+    });
+    match spawned {
+        Ok(_) => info!("[audio_fix] spawned restore helper"),
+        Err(e) => log::warn!("[audio_fix] failed to spawn restore helper: {}", e),
     }
 }
 
@@ -396,6 +482,15 @@ fn setup_tauri_app(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std:
 
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Regular);
+
+    // A previous launcher may have exited mid-game with our aggregate as default.
+    // Switching outputs under a running Wine game can crash it, so skip then.
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(|| {
+        if !commands::is_game_running() {
+            audio::cleanup_stale_aggregate();
+        }
+    });
 
     if let Ok(path) = handle.path().app_data_dir() {
         fs::create_dir_all(&path).map_err(|e| {

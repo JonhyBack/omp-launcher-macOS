@@ -19,6 +19,8 @@ Mac.
 | **Rosetta 2** | CrossOver needs it to run the game; without it the game never starts. Install with `softwareupdate --install-rosetta --agree-to-license`. |
 | **GTA: San Andreas v1.0** in a CrossOver bottle | SA-MP / open.mp only work with the **1.0** executable — Steam / Rockstar Launcher copies must be downgraded. |
 
+Community guide: [GTA_SA_CROSSOVER_SETUP.md](GTA_SA_CROSSOVER_SETUP.md) covers running classic GTA SA in CrossOver with SilentPatch + Ultimate ASI Loader (single-player only; SA-MP/open.mp not verified).
+
 The launcher cannot install the game or Windows for you — set the two above up
 once, then the launcher handles everything else automatically.
 
