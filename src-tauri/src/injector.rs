@@ -453,6 +453,24 @@ const STANDARD_WINE_CHANNELS: &str = "err+all,fixme-all,warn-all,trace-all";
 const DETAILED_WINE_CHANNELS: &str =
     "+seh,+module,+loaddll,+process,+mmdevapi,+coreaudio,err+all,fixme+all";
 
+// Dev override for WINEDEBUG (debug launches only); reaches a cxstart arg, so allowlist the charset.
+#[cfg(not(target_os = "windows"))]
+fn valid_winedebug(v: &str) -> bool {
+    !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || "_+,.-".contains(c))
+}
+
+#[cfg(all(test, not(target_os = "windows")))]
+mod winedebug_tests {
+    use super::valid_winedebug;
+    #[test]
+    fn charset() {
+        assert!(valid_winedebug("+timestamp,+seh,warn+all,trace-dsound"));
+        assert!(!valid_winedebug(""));
+        assert!(!valid_winedebug("+seh --cx-log /tmp/x"));
+        assert!(!valid_winedebug("+seh;rm"));
+    }
+}
+
 // Create <game>/omp-logs/session_<YYYY-MM-DD_HH-MM-SS>.log, write a header, and
 // return its path (the file is closed so cxstart can append wine's stderr to it
 // via --cx-log without fighting us for the handle).
@@ -583,11 +601,22 @@ pub async fn run_samp(
         info!("[run_samp] game locale LC_ALL/LANG={}", locale);
         vec![("LC_ALL", locale.clone()), ("LANG", locale)]
     };
-    let wine_channels = if detailed {
+    let winedebug_override = match std::env::var("OMP_WINEDEBUG") {
+        Ok(v) if debug && valid_winedebug(&v) => {
+            info!("[run_samp] WINEDEBUG override from OMP_WINEDEBUG: {}", v);
+            Some(v)
+        }
+        Ok(v) if debug && !v.is_empty() => {
+            log::warn!("[run_samp] ignoring OMP_WINEDEBUG with invalid characters: {:?}", v);
+            None
+        }
+        _ => None,
+    };
+    let wine_channels = winedebug_override.as_deref().unwrap_or(if detailed {
         DETAILED_WINE_CHANNELS
     } else {
         STANDARD_WINE_CHANNELS
-    };
+    });
     if !game_dir.is_dir() {
         return Err(LauncherError::NotFound(format!(
             "GTA SA directory not found: {}",
@@ -806,15 +835,18 @@ pub async fn run_samp(
     // Audio fix (Advanced → Audio fix, on by default). GTA SA aborts the whole
     // process (exit 3) when Wine's mmdevapi hits assert(!status) negotiating an
     // audio format CoreAudio rejects — a frequent, intermittent crash on macOS.
-    // Forcing DirectSound to software emulation at a fixed 48kHz/16-bit format
-    // (which every built-in Mac output supports) keeps the game off that failing
-    // path. Audio must be a real driver regardless: with it empty the game
-    // refuses to start ("cannot find Audio card installed"). When the user
-    // reverts the fix we delete those DirectSound values so Wine negotiates the
-    // format itself (i.e. back to the crashy default) for comparison.
+    // Pinning DirectSound to a fixed 48kHz/16-bit format (which every built-in
+    // Mac output supports) keeps the game off that failing path. We no longer
+    // force HardwareAcceleration=Emulation: it denies GTA's LOCHARDWARE|CTRL3D
+    // buffer, pushing it onto a software stream path whose refills block the
+    // main thread (~15 fps stutter). It is actively deleted because older
+    // launches left it in the bottle. Audio must be a real driver regardless:
+    // with it empty the game refuses to start ("cannot find Audio card
+    // installed"). When the user reverts the fix we delete the DirectSound
+    // values so Wine negotiates the format itself (the crashy default).
     reg("HKCU\\Software\\Wine\\Drivers", "Audio", "coreaudio");
     if audio_fix {
-        reg("HKCU\\Software\\Wine\\DirectSound", "HardwareAcceleration", "Emulation");
+        reg_del("HKCU\\Software\\Wine\\DirectSound", "HardwareAcceleration");
         reg("HKCU\\Software\\Wine\\DirectSound", "DefaultSampleRate", "48000");
         reg("HKCU\\Software\\Wine\\DirectSound", "DefaultBitsPerSample", "16");
     } else {

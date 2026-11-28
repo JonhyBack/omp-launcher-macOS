@@ -131,7 +131,7 @@ sequenceDiagram
 - **Vorbis proxy restore:** `restore_vorbis_proxy` (shared with `uninstall_macos_samp_files`) renames
   `vorbisFile_o.dll` over `vorbisFile.dll` atomically, so a failed rename leaves the proxy, never no DLL.
 - **Registry writes** (into the bottle): `HKCU\Software\SAMP` (exe, PlayerName); Wine `Drivers\Audio=coreaudio`;
-  DirectSound emulation 48 kHz/16-bit (audio fix); Direct3D `OffscreenRenderingMode`/`csmt`/`MaxVersionGL`
+  DirectSound 48 kHz/16-bit format pin (audio fix; `HardwareAcceleration=Emulation` was dropped, it caused stutter); Direct3D `OffscreenRenderingMode`/`csmt`/`MaxVersionGL`
   (render fix); font smoothing + `d3dx9_25=builtin` DllOverride (text fix).
 - **Windowed mode:** `windowedmode.dll/.ini` (forced `mode=1`, fitted to the smallest display) and a patch of
   the saved video mode in `gta_sa.set` (unit-tested).

@@ -222,3 +222,23 @@ Remaining (all low priority):
 - GL 0x506: deprioritised (game renders).
 - Unresolved: how WindowedMode's check passes at VA 0x746225 on the HOODLUM exe (§6 fix 6). omp-windowedmode source unavailable (repo URL 404).
 - Unknown: cause of the freezes absent with the OMP launcher; which single font fixed AV1.
+
+## In-game stutter with server audio streams (Audio fix)
+
+Audio fix used to write `HKCU\Software\Wine\DirectSound` `HardwareAcceleration=Emulation` + `DefaultSampleRate=48000` + `DefaultBitsPerSample=16`.
+
+Evidence (PROVEN, Wine +dsound log `omp-logs/session_2026-11-28_02-29-08.log`):
+- Under Emulation GTA's startup LOCHARDWARE|CTRL3D buffer request fails ("unable to create hardware buffer"), so GTA uses a software path.
+- On that path, while SA-MP audio streams play, GTA's stream thread refills a muted 768 KB buffer (SetVolume -10000, state=0, SetFrequency 24000) every 0.45 s.
+- Each refill blocks the main thread ~0.33 s: about 15 fps between +17.7 s and +33.5 s.
+- No stutter with the Audio fix off (user-confirmed).
+
+Ruled out: network (sektor.myarena.ru answers in ~0.35 s); bass.dll 2.4.7 -> 2.4.18; csmt=1; radio volume 0; the 1.01 -> 1.0 exe-only swap (audio data is the original Feb 2005 data, all 1,922 TrakLkup entries in range). The macOS `sample` tool is useless under Rosetta.
+
+Latent risk, not the cause here: samp.dll 0.3.7-R5 waits on the game thread for the previous stream worker (Sleep(2) loop at 0x10066590; NET_TIMEOUT 10000, no READTIMEOUT).
+
+Fix: with the Audio fix on, write only the 48 kHz/16-bit pin and delete `HardwareAcceleration`.
+Status: RESOLVED: user-confirmed 2026-11-28 (Audio fix + Render fix on): no stutter, no exit-3 crash.
+
+Debugging: developer env override `OMP_WINEDEBUG` (works with debug mode on), e.g.
+`OMP_WINEDEBUG='err+all,fixme-all,+fps,+d3d_perf,+dsound,+seh,+loaddll' /Applications/omp-launcher.app/Contents/MacOS/omp-launcher`
