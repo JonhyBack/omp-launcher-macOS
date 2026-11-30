@@ -86,6 +86,8 @@ const Beta = () => {
     setLocalCrowd,
     keyboardFix,
     setKeyboardFix,
+    fastAudio,
+    setFastAudio,
     gameLocale,
     setGameLocale,
   } = useSettings();
@@ -230,6 +232,17 @@ const Beta = () => {
         help={t("settings_keyboard_fix_help")}
         value={keyboardFix}
         onChange={setKeyboardFix}
+      />
+
+      <View
+        style={[styles.divider, { backgroundColor: `${theme.textPrimary}14` }]}
+      />
+
+      <ToggleRow
+        label={t("settings_fast_audio_label")}
+        help={t("settings_fast_audio_help")}
+        value={fastAudio}
+        onChange={setFastAudio}
       />
 
       <View

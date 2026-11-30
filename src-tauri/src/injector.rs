@@ -89,6 +89,9 @@ pub static LOCAL_CROWD: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 // Set by the inject command for each launch: Settings -> Beta -> "Keyboard layout fix".
 pub static KEYBOARD_FIX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+// Set by the inject command for each launch: Settings -> Beta -> "Fast audio decoding" (macOS).
+pub static FAST_AUDIO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 // Set by the inject command for each launch: Unix locale for the game process, so Wine picks the
 // matching ANSI code page (ru_RU -> CP1251). "" leaves the environment alone. Ignored on Windows.
 pub static GAME_LOCALE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -172,8 +175,9 @@ fn stage_windowed_mode(game_dir: &Path) -> Option<PathBuf> {
 // layouts. Opt-in via KEYBOARD_FIX; when off the DLL is removed, since the debug
 // vorbis proxy loads it whenever it exists. Returns the staged path.
 #[cfg(not(target_os = "windows"))]
+const KEYFIX_DLL: &[u8] = include_bytes!("../../tools/omp-keyfix/omp-keyfix.dll");
+#[cfg(not(target_os = "windows"))]
 fn stage_keyfix(game_dir: &Path) -> Option<PathBuf> {
-    const DLL: &[u8] = include_bytes!("../../tools/omp-keyfix/omp-keyfix.dll");
     let dll_path = game_dir.join("omp-keyfix.dll");
     if !KEYBOARD_FIX.load(std::sync::atomic::Ordering::SeqCst) {
         info!("[run_samp] keyfix disabled, removing {}", dll_path.display());
@@ -184,7 +188,7 @@ fn stage_keyfix(game_dir: &Path) -> Option<PathBuf> {
         }
         return None;
     }
-    if let Err(e) = std::fs::write(&dll_path, DLL) {
+    if let Err(e) = std::fs::write(&dll_path, KEYFIX_DLL) {
         log::warn!("[run_samp] failed to stage omp-keyfix.dll: {}", e);
         return None;
     }
@@ -426,24 +430,81 @@ const VORBIS_PROXY: &[u8] = include_bytes!("../../tools/samp-loader/vorbisFile.d
 const VORBIS_REAL: &str = "vorbisFile.dll";
 #[cfg(not(target_os = "windows"))]
 const VORBIS_BACKUP: &str = "vorbisFile_o.dll";
-
+// The debug proxy forwards every ov_* to this file: the fast build or a copy of the genuine one.
 #[cfg(not(target_os = "windows"))]
-fn stage_vorbis_proxy(game_dir: &Path) -> Result<()> {
+const VORBIS_DEC: &str = "vorbisDec.dll";
+// Self-contained SSE2 build of vorbisFile.dll (same 34 ov_* exports). The genuine 2003
+// DLL decodes ~52x slower under Rosetta, freezing the game while audio streams play.
+#[cfg(not(target_os = "windows"))]
+const VORBIS_FAST: &[u8] = include_bytes!("../../tools/vorbis-fast/vorbisFile.dll");
+
+// Skip identical bytes (the file may be mapped by a running game), else write a
+// sibling .tmp and rename it over `path`, so the target is never half-written.
+#[cfg(not(target_os = "windows"))]
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if std::fs::read(path).map_or(false, |b| b == bytes) {
+        return Ok(());
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
+// Replace <game>/vorbisFile.dll with `bytes`, backing up the genuine DLL first.
+#[cfg(not(target_os = "windows"))]
+fn stage_vorbis(game_dir: &Path, bytes: &[u8], label: &str) -> Result<()> {
     let real = game_dir.join(VORBIS_REAL);
     let backup = game_dir.join(VORBIS_BACKUP);
+    // Never replace vorbisFile.dll without a genuine copy to restore later.
+    let genuine = |b: Vec<u8>| b != VORBIS_PROXY && b != VORBIS_FAST;
+    if !backup.is_file() && !std::fs::read(&real).map_or(false, genuine) {
+        return Err(LauncherError::Process(
+            "genuine vorbisFile.dll not found; reinstall/verify game files".to_string(),
+        ));
+    }
     // Back up the genuine DLL exactly once. If the backup already exists the
     // proxy is (or was) installed, so the current vorbisFile.dll may itself be
     // the proxy — never overwrite the genuine backup with it.
-    if !backup.exists() && real.is_file() {
+    if !backup.exists() {
         std::fs::rename(&real, &backup).map_err(|e| {
             LauncherError::Process(format!("Failed to back up vorbisFile.dll: {}", e))
         })?;
     }
-    std::fs::write(&real, VORBIS_PROXY).map_err(|e| {
-        LauncherError::Process(format!("Failed to stage vorbis proxy: {}", e))
+    write_atomic(&real, bytes).map_err(|e| {
+        LauncherError::Process(format!("Failed to stage {}: {}", label, e))
     })?;
-    info!("[run_samp] staged vorbis proxy (debug injection)");
+    info!("[run_samp] staged {}", label);
     Ok(())
+}
+
+// Debug mode: the proxy as vorbisFile.dll plus the decoder it forwards to. Without
+// vorbisDec.dll the game can't start, so both are launch errors.
+#[cfg(not(target_os = "windows"))]
+fn stage_vorbis_proxy(game_dir: &Path) -> Result<()> {
+    stage_vorbis(game_dir, VORBIS_PROXY, "vorbis proxy (debug injection)")?;
+    let dec = game_dir.join(VORBIS_DEC);
+    let res = if FAST_AUDIO.load(std::sync::atomic::Ordering::SeqCst) {
+        write_atomic(&dec, VORBIS_FAST)
+    } else {
+        std::fs::read(game_dir.join(VORBIS_BACKUP)).and_then(|b| write_atomic(&dec, &b))
+    };
+    res.map_err(|e| LauncherError::Process(format!("Failed to stage {}: {}", VORBIS_DEC, e)))?;
+    info!("[run_samp] staged {} (fast={})", VORBIS_DEC, FAST_AUDIO.load(std::sync::atomic::Ordering::SeqCst));
+    Ok(())
+}
+
+// Normal mode: fast decoder as vorbisFile.dll when on, else the genuine one. Best effort:
+// a failed fast staging falls back to genuine and the launch continues.
+#[cfg(not(target_os = "windows"))]
+fn stage_vorbis_normal(game_dir: &Path) {
+    let _ = std::fs::remove_file(game_dir.join(VORBIS_DEC));
+    if FAST_AUDIO.load(std::sync::atomic::Ordering::SeqCst) {
+        match stage_vorbis(game_dir, VORBIS_FAST, "fast vorbisFile.dll") {
+            Ok(()) => return,
+            Err(e) => log::warn!("[run_samp] {}; using genuine vorbisFile.dll", e),
+        }
+    }
+    restore_vorbis_proxy(game_dir);
 }
 
 // Undo stage_vorbis_proxy: put the genuine vorbisFile.dll back. Called on every
@@ -457,7 +518,7 @@ pub(crate) fn restore_vorbis_proxy(game_dir: &Path) {
         // No remove_file first: rename atomically replaces `real` on Unix, so a
         // failed rename leaves the proxy in place instead of no DLL at all.
         match std::fs::rename(&backup, &real) {
-            Ok(()) => info!("[run_samp] restored genuine vorbisFile.dll (debug off)"),
+            Ok(()) => info!("[run_samp] restored genuine vorbisFile.dll"),
             Err(e) => log::warn!("[run_samp] failed to restore vorbisFile.dll: {}", e),
         }
     }
@@ -601,6 +662,149 @@ fn launch_still_wanted(gen: u64) -> Result<()> {
         std::thread::sleep(std::time::Duration::from_millis(1200));
     }
     Ok(())
+}
+
+// Read back what run_samp wrote to the bottle (one `reg query` per key) and the
+// keyfix DLL, and log whether each setting took effect. Never fails the launch.
+#[cfg(not(target_os = "windows"))]
+fn verify_launch_setup(
+    cxstart: &Path,
+    bottle: &str,
+    expect: &[(String, String, Option<String>)],
+    game_dir: &Path,
+    debug: bool,
+) {
+    let (mut ok, mut bad) = (0, 0);
+    let mut keys: Vec<&str> = expect.iter().map(|e| e.0.as_str()).collect();
+    keys.sort();
+    keys.dedup();
+    for key in keys {
+        let out = Command::new(cxstart)
+            .arg("--bottle")
+            .arg(bottle)
+            .args(["reg", "query", key])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        // A missing key means every value under it is absent, so a failed query
+        // still checks the expectations, against an empty value set.
+        let values = match out {
+            Ok(o) if o.status.success() => parse_reg_query(&String::from_utf8_lossy(&o.stdout)),
+            Ok(o) => {
+                log::warn!("[verify] query failed {}: {}", key, o.status);
+                Vec::new()
+            }
+            Err(e) => {
+                log::warn!("[verify] query failed {}: {}", key, e);
+                Vec::new()
+            }
+        };
+        for (_, name, want) in expect.iter().filter(|e| e.0 == key) {
+            let got = values
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.as_str());
+            if reg_value_matches(want.as_deref(), got) {
+                ok += 1;
+                match want {
+                    Some(v) => info!("[verify] ok {}\\{}={}", key, name, v),
+                    None => info!("[verify] ok {}\\{} absent", key, name),
+                }
+            } else {
+                bad += 1;
+                log::warn!(
+                    "[verify] MISMATCH {}\\{} expected={} got={}",
+                    key,
+                    name,
+                    want.as_deref().unwrap_or("<absent>"),
+                    got.unwrap_or("<absent>")
+                );
+            }
+        }
+    }
+    info!("[verify] registry: {} ok, {} mismatched", ok, bad);
+
+    let dll = game_dir.join("omp-keyfix.dll");
+    match (KEYBOARD_FIX.load(std::sync::atomic::Ordering::SeqCst), std::fs::read(&dll)) {
+        (true, Ok(b)) if b == KEYFIX_DLL => info!("[verify] ok {} matches embedded", dll.display()),
+        (true, Ok(_)) => log::warn!("[verify] MISMATCH {} expected=embedded got=different bytes", dll.display()),
+        (true, Err(e)) => log::warn!("[verify] MISMATCH {} expected=embedded got={}", dll.display(), e),
+        (false, Err(_)) if !dll.exists() => info!("[verify] ok {} absent", dll.display()),
+        (false, _) => log::warn!("[verify] MISMATCH {} expected=absent got=present", dll.display()),
+    }
+
+    let fast = FAST_AUDIO.load(std::sync::atomic::Ordering::SeqCst);
+    let vorbis = game_dir.join(VORBIS_REAL);
+    let got = std::fs::read(&vorbis);
+    let (good, want) = match &got {
+        Ok(b) if debug => (b == VORBIS_PROXY, "proxy"),
+        Ok(b) if fast => (b == VORBIS_FAST, "fast"),
+        Ok(b) => (b != VORBIS_FAST && b != VORBIS_PROXY, "genuine"),
+        Err(_) => (false, if debug { "proxy" } else if fast { "fast" } else { "genuine" }),
+    };
+    if good {
+        info!("[verify] ok {} {}", vorbis.display(), want);
+    } else {
+        log::warn!("[verify] MISMATCH {} expected={} got={}", vorbis.display(), want,
+            got.as_ref().map(|_| "different bytes".to_string()).unwrap_or_else(|e| e.to_string()));
+    }
+    if debug {
+        let dec = game_dir.join(VORBIS_DEC);
+        let want = if fast { VORBIS_FAST.to_vec() } else { std::fs::read(game_dir.join(VORBIS_BACKUP)).unwrap_or_default() };
+        let label = if fast { "fast" } else { "genuine" };
+        match std::fs::read(&dec) {
+            Ok(b) if !want.is_empty() && b == want => info!("[verify] ok {} {}", dec.display(), label),
+            Ok(_) => log::warn!("[verify] MISMATCH {} expected={} got=different bytes", dec.display(), label),
+            Err(e) => log::warn!("[verify] MISMATCH {} expected={} got={}", dec.display(), label, e),
+        }
+    }
+}
+
+// `reg query` lines look like `    Name    REG_SZ    Value` (4-space separated);
+// returns (name, value) pairs, skipping the key header and blank lines.
+#[cfg(not(target_os = "windows"))]
+fn parse_reg_query(out: &str) -> Vec<(String, String)> {
+    out.lines()
+        .filter_map(|l| {
+            let mut f = l.trim_end_matches('\r').strip_prefix("    ")?.splitn(3, "    ");
+            let (name, ty, val) = (f.next()?, f.next()?, f.next().unwrap_or(""));
+            ty.starts_with("REG_").then(|| (name.to_string(), val.to_string()))
+        })
+        .collect()
+}
+
+// Wine prints dwords as 0x…; numbers compare numerically, anything else as text.
+#[cfg(not(target_os = "windows"))]
+fn reg_value_matches(want: Option<&str>, got: Option<&str>) -> bool {
+    let num = |s: &str| match s.strip_prefix("0x") {
+        Some(h) => u32::from_str_radix(h, 16).ok(),
+        None => s.parse::<u32>().ok(),
+    };
+    match (want, got) {
+        (None, None) => true,
+        (Some(w), Some(g)) => w == g || matches!((num(w), num(g)), (Some(a), Some(b)) if a == b),
+        _ => false,
+    }
+}
+
+#[cfg(all(test, not(target_os = "windows")))]
+mod reg_query_tests {
+    use super::*;
+
+    #[test]
+    fn parses_sz_and_dword() {
+        let out = "\r\nHKEY_CURRENT_USER\\Software\\Wine\\Direct3D\r\n    OffscreenRenderingMode    REG_SZ    backbuffer\r\n    MaxVersionGL    REG_DWORD    0x30002\r\n\r\n";
+        let v = parse_reg_query(out);
+        assert_eq!(v, vec![
+            ("OffscreenRenderingMode".to_string(), "backbuffer".to_string()),
+            ("MaxVersionGL".to_string(), "0x30002".to_string()),
+        ]);
+        assert!(reg_value_matches(Some("0x00030002"), Some(&v[1].1)));
+        assert!(reg_value_matches(Some("0"), Some("0x0")));
+        assert!(!reg_value_matches(Some("2"), Some("0x1")));
+        assert!(reg_value_matches(None, None));
+        assert!(!reg_value_matches(None, Some("x")));
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -748,7 +952,7 @@ pub async fn run_samp(
         let _ = stage_keyfix(&game_dir);
         let _ = stage_crowd(&game_dir);
     } else {
-        restore_vorbis_proxy(&game_dir);
+        stage_vorbis_normal(&game_dir);
     }
 
     // Map a unix path inside the bottle to its Windows path: everything
@@ -805,7 +1009,6 @@ pub async fn run_samp(
             }
             return Ok(());
         }
-        restore_vorbis_proxy(&game_dir);
         info!("[run_samp] wine fallback exe='{}' debug=off", exe_path.display());
         return Command::new(wine)
             .env("WINEPREFIX", &pfx)
@@ -825,7 +1028,10 @@ pub async fn run_samp(
 
     // Write the SA-MP client registry key so the game knows the exe path and
     // the player name — SA-MP reads HKCU\Software\SAMP on startup.
+    // Every write/delete also records what verify_launch_setup expects to read back.
+    let expect: std::cell::RefCell<Vec<(String, String, Option<String>)>> = Default::default();
     let reg = |key: &str, val: &str, data: &str| {
+        expect.borrow_mut().push((key.into(), val.into(), Some(data.into())));
         let _ = Command::new(cxstart)
             .arg("--bottle")
             .arg(&bottle)
@@ -837,6 +1043,7 @@ pub async fn run_samp(
         info!("[run_samp] reg add {}\\{} = {}", key, val, data);
     };
     let reg_dword = |key: &str, val: &str, data: &str| {
+        expect.borrow_mut().push((key.into(), val.into(), Some(data.into())));
         let _ = Command::new(cxstart)
             .arg("--bottle")
             .arg(&bottle)
@@ -848,6 +1055,7 @@ pub async fn run_samp(
         info!("[run_samp] reg add (dword) {}\\{} = {}", key, val, data);
     };
     let reg_del = |key: &str, val: &str| {
+        expect.borrow_mut().push((key.into(), val.into(), None));
         let _ = Command::new(cxstart)
             .arg("--bottle")
             .arg(&bottle)
@@ -969,6 +1177,7 @@ pub async fn run_samp(
             }),
             ("game_dir".into(), game_dir.display().to_string()),
         ];
+        verify_launch_setup(cxstart, &bottle, &expect.borrow(), &game_dir, true);
         launch_still_wanted(launch_gen)?;
         let log_path = start_session_log(&game_dir, &header);
 
@@ -1034,6 +1243,7 @@ pub async fn run_samp(
         dll_args.push(crowd_win);
     }
 
+    verify_launch_setup(cxstart, &bottle, &expect.borrow(), &game_dir, false);
     launch_still_wanted(launch_gen)?;
     let mut cmd = Command::new(cxstart);
     cmd.envs(locale_env)

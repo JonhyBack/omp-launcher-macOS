@@ -44,6 +44,7 @@ interface SettingsPersistentState {
   localCrowd: boolean;
   // macOS: stage omp-keyfix.dll so letter keys work under a non-Latin input source.
   keyboardFix: boolean;
+  fastAudio: boolean;
   // macOS: locale the game runs under (selects the ANSI code page for server text). "" = system.
   gameLocale: string;
   // Auto-retry after a crash (Settings → Advanced): when the game dies while
@@ -75,6 +76,7 @@ interface SettingsPersistentState {
   setWindowedMode: (enabled: boolean) => void;
   setLocalCrowd: (enabled: boolean) => void;
   setKeyboardFix: (enabled: boolean) => void;
+  setFastAudio: (enabled: boolean) => void;
   setGameLocale: (locale: string) => void;
   setAutoRetry: (enabled: boolean) => void;
   setTelemetryEnabled: (enabled: boolean) => void;
@@ -102,6 +104,7 @@ const useSettings = create<SettingsPersistentState>()(
       windowedMode: true,
       localCrowd: true,
       keyboardFix: false,
+      fastAudio: false,
       gameLocale: "",
       autoRetry: true,
       telemetryEnabled: true,
@@ -137,6 +140,7 @@ const useSettings = create<SettingsPersistentState>()(
       setWindowedMode: (enabled) => set({ windowedMode: enabled }),
       setLocalCrowd: (enabled) => set({ localCrowd: enabled }),
       setKeyboardFix: (enabled) => set({ keyboardFix: enabled }),
+      setFastAudio: (enabled) => set({ fastAudio: enabled }),
       setGameLocale: (locale) => set({ gameLocale: locale }),
       setAutoRetry: (enabled) => set({ autoRetry: enabled }),
       setTelemetryEnabled: (enabled) => set({ telemetryEnabled: enabled }),

@@ -183,6 +183,9 @@ export default {
   settings_keyboard_fix_label: "Keyboard layout fix",
   settings_keyboard_fix_help:
     "Makes WASD and other letter keys work when the macOS input source is non-Latin (e.g. Russian). Cyrillic chat typing keeps working.",
+  settings_fast_audio_label: "Fast audio decoding",
+  settings_fast_audio_help:
+    "Replaces GTA's 2003 Ogg Vorbis decoder with a modern build. Fixes freezes while a server audio stream plays on Apple Silicon. The original file is backed up and restored when turned off.",
   settings_game_locale_label: "Game text encoding",
   settings_game_locale_help:
     "Fixes garbled non-Latin text in server dialogs and chat. Applies on next launch.",

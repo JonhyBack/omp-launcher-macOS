@@ -578,6 +578,7 @@ export const startGame = async (
       windowedMode,
       localCrowd,
       keyboardFix: useSettings.getState().keyboardFix,
+      fastAudio: useSettings.getState().fastAudio,
       gameLocale,
     })
       .then(() => {

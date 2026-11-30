@@ -26,9 +26,16 @@ pub async fn inject(
     local_crowd: Option<bool>,
     game_locale: Option<String>,
     keyboard_fix: Option<bool>,
+    fast_audio: Option<bool>,
 ) -> std::result::Result<(), String> {
+    info!(
+        "[inject] settings: debug={} detailed={} audio_fix={} render_fix={} text_fix={} windowed={} local_crowd={} keyboard_fix={} fast_audio={} game_locale={:?} custom_exe={:?}",
+        debug, debug_detailed, audio_fix, render_fix, text_fix, windowed_mode,
+        local_crowd.unwrap_or(false), keyboard_fix.unwrap_or(false), fast_audio.unwrap_or(false), game_locale, custom_game_exe
+    );
     injector::LOCAL_CROWD.store(local_crowd.unwrap_or(false), std::sync::atomic::Ordering::SeqCst);
     injector::KEYBOARD_FIX.store(keyboard_fix.unwrap_or(false), std::sync::atomic::Ordering::SeqCst);
+    injector::FAST_AUDIO.store(fast_audio.unwrap_or(false), std::sync::atomic::Ordering::SeqCst);
     injector::set_game_locale(game_locale.as_deref());
     let actual_omp_file = if *crate::NO_OMP_FLAG.lock().unwrap() {
         ""
@@ -411,6 +418,7 @@ pub async fn uninstall_macos_samp_files(
 
     let _ = std::fs::remove_file(game_dir.join(OMP_WINE_INJECTOR_EXE));
     let _ = std::fs::remove_file(game_dir.join("omp-keyfix.dll"));
+    let _ = std::fs::remove_file(game_dir.join("vorbisDec.dll"));
 
     // If debug mode left the vorbisFile.dll proxy in place, restore the genuine
     // DLL so the folder is fully reverted.

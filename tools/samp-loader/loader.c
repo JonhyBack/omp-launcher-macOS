@@ -4,7 +4,7 @@
  *
  * GTA SA statically imports vorbisFile.dll for Ogg user-track playback, so
  * Windows/Wine loads this DLL automatically at process start. Every export
- * is forwarded to the renamed real DLL (vorbisFile_o.dll, see loader.def),
+ * is forwarded to the renamed real DLL (vorbisDec.dll, see loader.def),
  * so game audio is unaffected. DllMain starts a small worker that loads
  * samp.dll first, then the open.mp client into gta_sa.exe.
  *
