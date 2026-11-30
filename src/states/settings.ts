@@ -42,6 +42,8 @@ interface SettingsPersistentState {
   // Settings → Beta → Local crowd: GTA's own pedestrians and traffic (omp-crowd.dll) on servers
   // that allow it (their info says "crowd: yes"). The player's own switch; on by default.
   localCrowd: boolean;
+  // macOS: stage omp-keyfix.dll so letter keys work under a non-Latin input source.
+  keyboardFix: boolean;
   // macOS: locale the game runs under (selects the ANSI code page for server text). "" = system.
   gameLocale: string;
   // Auto-retry after a crash (Settings → Advanced): when the game dies while
@@ -72,6 +74,7 @@ interface SettingsPersistentState {
   setTextFix: (enabled: boolean) => void;
   setWindowedMode: (enabled: boolean) => void;
   setLocalCrowd: (enabled: boolean) => void;
+  setKeyboardFix: (enabled: boolean) => void;
   setGameLocale: (locale: string) => void;
   setAutoRetry: (enabled: boolean) => void;
   setTelemetryEnabled: (enabled: boolean) => void;
@@ -98,6 +101,7 @@ const useSettings = create<SettingsPersistentState>()(
       textFix: true,
       windowedMode: true,
       localCrowd: true,
+      keyboardFix: false,
       gameLocale: "",
       autoRetry: true,
       telemetryEnabled: true,
@@ -132,6 +136,7 @@ const useSettings = create<SettingsPersistentState>()(
       setTextFix: (enabled) => set({ textFix: enabled }),
       setWindowedMode: (enabled) => set({ windowedMode: enabled }),
       setLocalCrowd: (enabled) => set({ localCrowd: enabled }),
+      setKeyboardFix: (enabled) => set({ keyboardFix: enabled }),
       setGameLocale: (locale) => set({ gameLocale: locale }),
       setAutoRetry: (enabled) => set({ autoRetry: enabled }),
       setTelemetryEnabled: (enabled) => set({ telemetryEnabled: enabled }),

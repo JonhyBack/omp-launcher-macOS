@@ -86,6 +86,9 @@ const CROWD_INI: &str = "[world]\r\nenabled=1\r\ndiag=1\r\npeds=1\r\nped_density
 // Set by the inject command for each launch, from the server's "crowd" rule.
 pub static LOCAL_CROWD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+// Set by the inject command for each launch: Settings -> Beta -> "Keyboard layout fix".
+pub static KEYBOARD_FIX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 // Set by the inject command for each launch: Unix locale for the game process, so Wine picks the
 // matching ANSI code page (ru_RU -> CP1251). "" leaves the environment alone. Ignored on Windows.
 pub static GAME_LOCALE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -160,6 +163,32 @@ fn stage_windowed_mode(game_dir: &Path) -> Option<PathBuf> {
         log::warn!("[run_samp] failed to stage windowedmode.ini: {}", e);
     }
     info!("[run_samp] staged windowed mode at {}", dll_path.display());
+    Some(dll_path)
+}
+
+// With a Cyrillic input source, winemac's MapVirtualKeyA(VK_TO_CHAR) returns the
+// Cyrillic char for A-Z (e.g. U+0426 for 'W') and GTA drops anything above 0xFF,
+// so letter keys don't work. omp-keyfix.dll IAT-hooks it; harmless with Latin
+// layouts. Opt-in via KEYBOARD_FIX; when off the DLL is removed, since the debug
+// vorbis proxy loads it whenever it exists. Returns the staged path.
+#[cfg(not(target_os = "windows"))]
+fn stage_keyfix(game_dir: &Path) -> Option<PathBuf> {
+    const DLL: &[u8] = include_bytes!("../../tools/omp-keyfix/omp-keyfix.dll");
+    let dll_path = game_dir.join("omp-keyfix.dll");
+    if !KEYBOARD_FIX.load(std::sync::atomic::Ordering::SeqCst) {
+        info!("[run_samp] keyfix disabled, removing {}", dll_path.display());
+        if let Err(e) = std::fs::remove_file(&dll_path) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("[run_samp] failed to remove omp-keyfix.dll: {}", e);
+            }
+        }
+        return None;
+    }
+    if let Err(e) = std::fs::write(&dll_path, DLL) {
+        log::warn!("[run_samp] failed to stage omp-keyfix.dll: {}", e);
+        return None;
+    }
+    info!("[run_samp] staged keyfix at {}", dll_path.display());
     Some(dll_path)
 }
 
@@ -715,6 +744,8 @@ pub async fn run_samp(
         } else {
             let _ = std::fs::remove_file(game_dir.join("windowedmode.dll"));
         }
+        // The proxy loads omp-keyfix.dll (if present) right after windowedmode.dll.
+        let _ = stage_keyfix(&game_dir);
         let _ = stage_crowd(&game_dir);
     } else {
         restore_vorbis_proxy(&game_dir);
@@ -987,6 +1018,10 @@ pub async fn run_samp(
                 LauncherError::Process("Failed to stage windowedmode.dll".to_string())
             })?;
         dll_args.push(windowed_win);
+    }
+    // Keyfix next; optional, so a staging failure doesn't abort the launch.
+    if let Some(keyfix_win) = stage_keyfix(&game_dir).and_then(|p| to_win_path(&p)) {
+        dll_args.push(keyfix_win);
     }
     dll_args.push(samp_win);
     if !omp_file.is_empty() {

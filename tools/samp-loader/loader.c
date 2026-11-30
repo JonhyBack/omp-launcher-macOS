@@ -73,6 +73,8 @@ static DWORD WINAPI LoadClients(LPVOID reserved)
      * (the same order as the injector's). Without the file this does nothing.
      */
     LoadLibraryA("windowedmode.dll");
+    /* Cyrillic-layout letter-key fix, if the launcher placed it. */
+    LoadLibraryA("omp-keyfix.dll");
     LoadLibraryA("samp.dll");
     Sleep(1500);
     LoadLibraryA("omp-client.dll");

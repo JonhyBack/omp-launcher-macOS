@@ -84,6 +84,8 @@ const Beta = () => {
     setWindowedMode,
     localCrowd,
     setLocalCrowd,
+    keyboardFix,
+    setKeyboardFix,
     gameLocale,
     setGameLocale,
   } = useSettings();
@@ -217,6 +219,17 @@ const Beta = () => {
         })}
         value={textFix}
         onChange={setTextFix}
+      />
+
+      <View
+        style={[styles.divider, { backgroundColor: `${theme.textPrimary}14` }]}
+      />
+
+      <ToggleRow
+        label={t("settings_keyboard_fix_label")}
+        help={t("settings_keyboard_fix_help")}
+        value={keyboardFix}
+        onChange={setKeyboardFix}
       />
 
       <View

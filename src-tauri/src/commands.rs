@@ -25,8 +25,10 @@ pub async fn inject(
     windowed_mode: bool,
     local_crowd: Option<bool>,
     game_locale: Option<String>,
+    keyboard_fix: Option<bool>,
 ) -> std::result::Result<(), String> {
     injector::LOCAL_CROWD.store(local_crowd.unwrap_or(false), std::sync::atomic::Ordering::SeqCst);
+    injector::KEYBOARD_FIX.store(keyboard_fix.unwrap_or(false), std::sync::atomic::Ordering::SeqCst);
     injector::set_game_locale(game_locale.as_deref());
     let actual_omp_file = if *crate::NO_OMP_FLAG.lock().unwrap() {
         ""
@@ -408,6 +410,7 @@ pub async fn uninstall_macos_samp_files(
     }
 
     let _ = std::fs::remove_file(game_dir.join(OMP_WINE_INJECTOR_EXE));
+    let _ = std::fs::remove_file(game_dir.join("omp-keyfix.dll"));
 
     // If debug mode left the vorbisFile.dll proxy in place, restore the genuine
     // DLL so the folder is fully reverted.

@@ -577,6 +577,7 @@ export const startGame = async (
       textFix,
       windowedMode,
       localCrowd,
+      keyboardFix: useSettings.getState().keyboardFix,
       gameLocale,
     })
       .then(() => {

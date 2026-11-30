@@ -117,7 +117,7 @@ sequenceDiagram
   R->>R: bottle = nearest ancestor with drive_c
   R->>CX: ~15× `cxstart --bottle B reg add/delete …` (blocking)
   alt debug off (normal)
-    R->>R: stage omp-injector.exe (+windowedmode, crowd)
+    R->>R: stage omp-injector.exe (+windowedmode, keyfix, crowd)
     R->>CX: omp-injector.exe --spawn gta-sa.exe "<args>" -- dlls…
   else debug on
     R->>R: stage vorbisFile proxy (loader.c) + session log
@@ -135,6 +135,10 @@ sequenceDiagram
   (render fix); font smoothing + `d3dx9_25=builtin` DllOverride (text fix).
 - **Windowed mode:** `windowedmode.dll/.ini` (forced `mode=1`, fitted to the smallest display) and a patch of
   the saved video mode in `gta_sa.set` (unit-tested).
+- **Keyfix:** opt-in (Settings → Beta → "Keyboard layout fix"). When on, `omp-keyfix.dll` is staged and
+  injected after windowedmode, before `samp.dll` (both modes; the vorbis proxy loads it if present); when off
+  it is deleted from the game dir. It IAT-hooks `MapVirtualKeyA`, which winemac breaks for A-Z under a
+  Cyrillic input source; harmless with Latin layouts. Removed on uninstall.
 - **No CrossOver `cxstart`:** falls back to plain `wine` with `WINEPREFIX`; no injection when debug is off.
 - **Windows path:** spawn the exe, inject `samp.dll` → `omp-client.dll` → crowd via `dll-syringe` with retries;
   waits for `vorbis` to be loaded (bounded: 60 polls ≈ 30 s, errors if the game exits or never loads it).
@@ -252,8 +256,9 @@ lets readers see unflushed data).
 | File | Role | Source |
 |---|---|---|
 | `injector.exe` | Spawns the game and injects the DLL list (normal launch) | [Mac-Andreas/omp-wine-injector](https://github.com/Mac-Andreas/omp-wine-injector) (bundled only; never downloaded at runtime) |
-| `samp-loader/vorbisFile.dll` | Proxy for GTA's `vorbisFile.dll`; on `-c` loads windowedmode → samp → omp-client → crowd (debug launch) | `samp-loader/loader.c`, built by hand with mingw (`make`) |
+| `samp-loader/vorbisFile.dll` | Proxy for GTA's `vorbisFile.dll`; on `-c` loads windowedmode → keyfix → samp → omp-client → crowd (debug launch) | `samp-loader/loader.c`, built by hand with mingw (`make`) |
 | `windowedmode/windowedmode.dll` + `.ini` | Bordered windowed mode | [Mac-Andreas/omp-windowedmode](https://github.com/Mac-Andreas/omp-windowedmode) |
+| `omp-keyfix/omp-keyfix.dll` | `MapVirtualKeyA` IAT hook: A-Z keys under a Cyrillic macOS input source | `omp-keyfix/keyfix.c` (`make`) |
 | `omp-crowd/omp-crowd.dll` | "Local crowd" beta; inert without its `.ini` | not in repo |
 
 All are 32-bit PE files embedded via `include_bytes!` in `injector.rs`. Changing one means rebuilding the launcher.
@@ -264,7 +269,7 @@ All are 32-bit PE files embedded via `include_bytes!` in `injector.rs`. Changing
 |---|---|
 | `~/Library/Application Support/mp.open.launcher/` | `omp-launcher.log`, `samp/` (client files), `omp/omp-client.dll` |
 | WebView localStorage | All persisted settings and lists (§4.2), telemetry anonymous id |
-| Bottle game dir | `samp.dll`, `omp-client.dll`, `omp-injector.exe`, `windowedmode.*`, `omp-crowd.*`, `vorbisFile_o.dll` (debug), `omp-logs/session_*.log` |
+| Bottle game dir | `samp.dll`, `omp-client.dll`, `omp-injector.exe`, `windowedmode.*`, `omp-keyfix.dll`, `omp-crowd.*`, `vorbisFile_o.dll` (debug), `omp-logs/session_*.log` |
 | Bottle `drive_c/users/*/Documents/GTA San Andreas User Files/` | `gta_sa.set` (video mode patch), SA-MP user cache |
 | Bottle registry | §3.3 |
 | Host CoreAudio | Default output may be switched; aggregate device `mp.open.launcher.audiofix.aggregate` |
