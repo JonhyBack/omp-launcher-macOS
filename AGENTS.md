@@ -17,7 +17,7 @@ Read `ARCHITECTURE.md` before non-trivial work. Subtree guides: `src-tauri/AGENT
 | Dev run | `yarn tauri dev` (= `yarn start`; Vite on localhost:8050, `devCsp`; needs a real `yarn` on PATH) |
 | Frontend type-check | `node_modules/.bin/tsc --noEmit -p .` |
 | Backend type-check | `cargo check --manifest-path src-tauri/Cargo.toml` |
-| Rust tests (18, in `injector.rs`, `commands.rs`, `query.rs`, `samp.rs`) | `cargo test --manifest-path src-tauri/Cargo.toml` |
+| Rust tests (21, in `injector.rs`, `commands.rs`, `query.rs`, `samp.rs`) | `cargo test --manifest-path src-tauri/Cargo.toml` |
 | Debug build, no bundle | `yarn tauri build --debug --no-bundle` → `src-tauri/target/debug/omp-launcher` |
 | macOS .pkg (what CI runs) | `yarn pkg` → `dist/omp-launcher_<version>_aarch64.pkg` |
 | Runtime log | `~/Library/Application Support/mp.open.launcher/omp-launcher.log` |

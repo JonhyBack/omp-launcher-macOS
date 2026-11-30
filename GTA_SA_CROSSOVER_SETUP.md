@@ -182,6 +182,12 @@ debug=off`, `game locale LC_ALL/LANG=ru_RU.UTF-8`, `omp-client.dll` placed from 
 stage `windowedmode.dll`, matching windowedMode off (an older copy remains in the game dir). Injected DLLs are not
 listed in the log, so the exact list per run is not shown.
 
+Troubleshooting:
+- Server audio streams need GTA's radio volume > 0 (at 0 SA-MP never starts them).
+- If the game freezes while a server stream plays, turn on Settings -> Beta -> "Fast audio decoding".
+- With a Cyrillic macOS input source, turn on "Keyboard layout fix". T does not open chat under the Russian layout (as on Windows); use F6, which on a Mac is Fn+F6 unless "Use F1, F2... as standard function keys" is enabled.
+- The launcher log shows `[inject] settings:` and `[verify]` lines to confirm the fixes were applied.
+
 Performance notes: keep **debug mode off** (it enables Wine debug logging and the vorbis-proxy loader, slower and large
 logs). Anti-aliasing and draw distance are personal preference. No FPS numbers were measured.
 
@@ -245,6 +251,7 @@ Reference: https://github.com/dege-diosg/dgVoodoo2, https://github.com/doitsujin
 - [x] Cyrillic correct (Confirmed, user)
 - [x] ESC/pause works (Confirmed, user)
 - [x] Freezes gone with the OMP launcher (Confirmed, user)
+- [x] No freeze during server audio streams with "Fast audio decoding" on, radio volume > 0 (Confirmed, user, 2026-11-30)
 - [ ] Bottle exported
 - [ ] Long-term stability
 - [ ] Benchmark / FPS
