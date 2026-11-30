@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh '/Users/spinocchio/Repos/omp-launcher-macOS/.codex/hooks/prettier-edited.sh'",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh '/Users/spinocchio/Repos/omp-launcher-macOS/.codex/hooks/typecheck-on-stop.sh'",
+            "timeout": 300,
+            "statusMessage": "Type-checking changed code..."
+          }
+        ]
+      }
+    ]
+  }
+}
