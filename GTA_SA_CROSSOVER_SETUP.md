@@ -218,6 +218,40 @@ so the in-game fix cannot be attributed to either one. To test the launcher sett
 Backup (CrossOver closed): `ditto "$HOME/Library/Application Support/CrossOver/Bottles/OMP" <dest>/OMP.bak`, or
 CrossOver, Bottle, Export/Archive (menu wording not verified). Not done yet.
 
+Before deleting the bottle: the bottle's `drive_c/users/crossover/Documents` is a symlink to `~/Documents`, so
+`~/Documents/GTA San Andreas User Files` (`gta_sa.set`, `SAMP/sa-mp.cfg`, `chatlog.txt`) lives outside the bottle
+and survives deletion; copy it anyway. `<game dir>/omp-logs/` (launcher session logs) is inside the bottle: copy it
+out if you want it. An older full export exists at `~/Documents/GTA-SA-OMP-Working.cxarchive` (5.3 GB, 2026-11-28 01:01;
+predates Fast audio decoding and the keyboard fix, so those files are re-staged by the launcher).
+
+### Reference hashes of the last working install (2026-12-01)
+
+Game dir: `drive_c/Program Files (x86)/Grand Theft Auto San Andreas` in bottle `OMP`. SHA-256 (size):
+
+| File | SHA-256 | Note |
+|---|---|---|
+| `gta_sa.exe` | `1d7c531fdc5128977aef31cdab163bc4e64aa128a19b479f3fc71c9ea4148ac8` (14383616) | 1.0 US, working |
+| `gta_sa.exe.bck.exe` | `af63c3b85c5a30a1fb4318ede6add911933ccc63ddac2f57eb63b7fbe212b8e2` (15806464) | v1.01 backup |
+| `vorbisFile_o.dll` | `a08923479000cec366967fb8259e0920b7aa18859722c7dda1415726bed4774f` (65536) | ORIGINAL 2003 decoder; required for Fast audio staging |
+| `vorbisFile.dll` | `a3ca5405f7ab5c95e7936943474e783ee5d522f767770db98e20712277d4fc49` (206336) | = `tools/vorbis-fast` build (Fast audio on, installed at last check) |
+| `vorbisDec.dll`, `vorbisHooked.dll`, `d3d9.dll` | absent | `d3d9.dll.bck.dll` `b6cfa2cd...56b6` is a leftover dgVoodoo backup |
+| `samp.dll` | `b72b5dbe725f81864ca3f78bc7063bda56cc05fc7188af822fa7a754432553a2` (1204224) | SA-MP 0.3.7-R5 |
+| `dinput8.dll` | `fb4424b1927e447c64d097bd78db0ce5805ae1e4b28307cabdb92a037edcbefa` | ASI Loader |
+| `SilentPatchSA.asi` | `908e1d12e36ba809a8ce584be0bd29239349968259a5de593f9b0cc71dbb352b` | + `SilentPatchSA.ini` |
+| `omp-client.dll` | `6c73f390a4935d03dd0c4fb15da58a573954121fe7d30924d2ac951db499b7ab` | launcher-staged |
+| `omp-keyfix.dll` | `37d72ae17cb2e37b0653f3946b30a2b3338a011d8f1e7ca4fbafc9abadd3a400` | = `tools/omp-keyfix` |
+| `omp-injector.exe` | `3bcea2bdacdde0457721a72d7d7ed92c2de055ba4ec2fe9941f5aec062c17950` | = `tools/injector.exe` |
+| `winmm.dll` | `c79ac9445b514ada6245ce12051f4aa57b421d221b91973058ee2abdc259059d` | |
+| `vorbis.dll` / `ogg.dll` | `fefda850...0db0` / `4a4f6542...f063` | stock 2003 |
+| `bass.dll` | `3f04620d6627abe5c3b4747faf26603ab7a006c81b2021ab4689bdd7033bb4cd` | |
+
+Non-stock in the game root: `dinput8.dll`, `SilentPatchSA.asi/.ini` + `SilentPatchSA/`, `samp.dll/.exe`, `SAMP/`
+(img/ide/ipl), `samp.saa`, `omp-client.dll`, `omp-injector.exe`, `omp-keyfix.dll`, `omp-logs/`, `windowedmode.ini`,
+`imgui.ini`, `winmm.dll`, `bass.dll(.247.bak)`, `dgVoodoo2_87_6/`, `dxvk-1.10.3/`, `*.dxvk-cache`, `gta_sa_d3d*.log`. No `scripts/` dir.
+
+`cxbottle.conf` `[EnvironmentVariables]`: `"LC_ALL" = "ru_RU.UTF-8"`, `"CX_BOTTLE_CREATOR_APPID" = "com.codeweavers.unknown"`,
+`"WINEMSYNC" = "1"`, `"CX_GRAPHICS_BACKEND" = "wined3d"`. Backup of the pre-locale conf: `cxbottle.conf.before-cyrillic-locale`.
+
 | Change | Rollback |
 |---|---|
 | exe downgrade | copy `gta_sa.exe.bck.exe` (v1.01, SHA-256 above) back over `gta_sa.exe` |
@@ -268,6 +302,14 @@ Reference: https://github.com/dege-diosg/dgVoodoo2, https://github.com/doitsujin
 7. Add `"LC_ALL" = "ru_RU.UTF-8"` to `[EnvironmentVariables]` if you need Cyrillic; restart CrossOver and the launcher.
 8. Connect to an open.mp server; test ESC.
 9. Export the bottle.
+
+Reinstall gotchas:
+
+- The fresh install must contain the ORIGINAL `vorbisFile.dll` (or `vorbisFile_o.dll`); Fast audio staging refuses otherwise. Do not overwrite it by hand.
+- Launcher Settings: enable Fast audio decoding and Keyboard layout fix.
+- SA-MP audio streams need GTA radio volume > 0.
+- Chat under Russian input: F6 (keyboard fix restores the GTA keys).
+- Hashes of the previous working install: section 8.
 
 ## Evidence gaps
 

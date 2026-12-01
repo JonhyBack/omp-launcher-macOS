@@ -9,6 +9,7 @@ here requires rebuilding the launcher. Details: `../ARCHITECTURE.md` §5.
 | `injector.exe` | github.com/Mac-Andreas/omp-wine-injector | Replace the binary (it is only embedded; the launcher never downloads it) |
 | `samp-loader/vorbisFile.dll` | `samp-loader/loader.c` + `loader.def` | `brew install mingw-w64 && make -C tools/samp-loader` (i686, static) |
 | `vorbis-fast/vorbisFile.dll` | libogg 1.3.5 + libvorbis 1.3.7 (downloaded, SHA-256-pinned, `make`) + `qsort_shim.c` | `make -C tools/vorbis-fast` (i686, SSE2, kernel32 + UCRT api-sets; reproducible). Staged as `vorbisDec.dll`: drop-in for GTA's 2003 vorbisFile, ~52x faster decode. Exports = the 34 `ov_*` of `loader.def` |
+| `vorbis-fast/bench/` | `bench.c`, `qs.c`, `abi.c`, `abi-*.txt` | Investigation sources only (decode benchmark, `OggVorbis_File` ABI check); no binaries, not built by CI. See its `README.md` |
 | `omp-keyfix/omp-keyfix.dll` | `omp-keyfix/keyfix.c` | `make -C tools/omp-keyfix` (i686, static, kernel32-only; IAT-hooks `MapVirtualKey*` so VK→char (A-Z, 0-9, OEM punctuation) works on Cyrillic Mac layouts) |
 | `windowedmode/windowedmode.dll`, `.ini` | github.com/Mac-Andreas/omp-windowedmode | Replace binary; the `.ini` defaults are rewritten by `fit_window` at launch |
 | `omp-crowd/omp-crowd.dll` | not in this repo | Replace binary only |
